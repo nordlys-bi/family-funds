@@ -65,6 +65,10 @@ Money lives in **envelopes** (`Envelope`, UI: "Umschlag"), virtual accounts with
 
 REST-ish routes under `server/api/households/[householdId]/...`, filename-encoded HTTP method (`*.get.ts`, `*.post.ts`, `*.patch.ts`, `*.delete.ts`). Mutation responses (POST/PATCH/DELETE) are wrapped via `defineApiResponse()` (`server/utils/api-response.ts`) as `{ data: T, meta? }`; errors go through h3's `createError`. GET endpoints predate this convention and may still return raw shapes. DELETE endpoints take the resource id as a path param, never a body (CORS strips DELETE bodies in some clients). Route params are validated with `parseUuidParam` (`server/utils/validation.ts`).
 
+### Database access (Supabase)
+
+Production Postgres runs on Supabase, which exposes the `public` schema through its Data API. The app never uses that API (only Prisma, connecting as the table owner), so it is locked down: RLS on every table with no policies, and no grants to `anon`/`authenticated` (migration `20261209120000_lock_down_supabase_api`, which also revokes the default privileges for future tables). Every migration that creates a table must also `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` for it; never add policies or grants for `anon`/`authenticated`.
+
 ### Frontend structure
 
 Nuxt 4 app-dir layout: `app/pages/` (routes), `app/components/` (PrimeVue-based UI), `app/composables/` (state + data fetching, `useState`-backed so state survives SSR/navigation), `app/utils/` (pure formatting/helpers, unit-tested alongside). PrimeVue components must be explicitly whitelisted in `nuxt.config.ts` (`primevue.components.include`) or they render as unknown elements.
