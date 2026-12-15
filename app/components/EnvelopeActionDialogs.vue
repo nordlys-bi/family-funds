@@ -6,8 +6,8 @@
   (alle Aktionen) dieselben Dialoge brauchen.
 
   Die Seite oeffnet die Dialoge ueber die exponierten Methoden und laedt
-  nach `changed` neu; Erfolgs- und Fehlermeldungen ausserhalb der Dialoge
-  kommen als `notice`. Owner-only (#128) entscheidet die Seite — hier wird
+  nach `changed` neu; Erfolgsmeldungen kommen als `notice`. Fehler beim
+  Speichern bleiben im offenen Dialog (#205) — dahinter sieht sie niemand. Owner-only (#128) entscheidet die Seite — hier wird
   nur ausgefuehrt, der Server prueft ohnehin.
 -->
 <script setup lang="ts">
@@ -39,13 +39,16 @@ const envelopesById = computed(() => new Map(props.envelopes.map((envelope) => [
 // === Anlegen / Bearbeiten =============================================
 const envelopeDialogOpen = ref(false)
 const envelopeSaving = ref(false)
+const envelopeError = ref<string | null>(null)
 const envelopeEditId = ref<string | null>(null)
+const editBalance = computed(() => (envelopeEditId.value ? balanceOf(envelopesById.value.get(envelopeEditId.value) ?? null) : 0))
 const blankForm = (group: EnvelopeGroup) => ({
   name: '',
   group,
   allocationSource: defaultAllocationOf(group),
   amount: null as number | null,
   targetAmount: null as number | null,
+  targetDate: null as Date | null,
   frequency: 'MONTHLY' as Frequency,
   validFrom: getPeriodStartDate(new Date(), 'MONTHLY'),
   accountIds: [] as string[],
@@ -62,6 +65,7 @@ function defaultAllocationOf(group: EnvelopeGroup) {
 function openCreate(group: EnvelopeGroup = 'RUNNING') {
   envelopeEditId.value = null
   envelopeForm.value = blankForm(group)
+  envelopeError.value = null
   loadAccounts(props.householdId)
   envelopeDialogOpen.value = true
 }
@@ -74,11 +78,13 @@ function openEdit(envelope: EnvelopeItem) {
     allocationSource: envelope.allocationSource,
     amount: envelope.allocationAmount === null ? null : envelope.allocationAmount / 100,
     targetAmount: envelope.targetAmount === null ? null : envelope.targetAmount / 100,
+    targetDate: envelope.targetDate ? new Date(envelope.targetDate) : null,
     frequency: envelope.frequency,
     validFrom: new Date(envelope.balanceSince),
     accountIds: [...(envelope.accountIds ?? [])],
     primaryAccountId: envelope.primaryAccountId ?? null,
   }
+  envelopeError.value = null
   loadAccounts(props.householdId)
   envelopeDialogOpen.value = true
 }
@@ -88,7 +94,11 @@ function openEdit(envelope: EnvelopeItem) {
 watch(
   () => envelopeForm.value.group,
   (group) => {
-    if (!envelopeEditId.value) envelopeForm.value.allocationSource = defaultAllocationOf(group)
+    if (envelopeEditId.value) return
+    // Sparziele: Eine schon eingetragene Rate bleibt eine feste Zuteilung.
+    envelopeForm.value.allocationSource = group === 'SAVINGS' && envelopeForm.value.amount
+      ? 'FIXED'
+      : defaultAllocationOf(group)
   },
 )
 
@@ -101,18 +111,36 @@ watch(
   },
 )
 
+// Eine Meldung gilt fuer den Stand, auf den sie sich bezog; wer weiter
+// tippt, soll keine veraltete sehen.
+watch(envelopeForm, () => { envelopeError.value = null }, { deep: true })
+
+function validateEnvelope(): string | null {
+  const form = envelopeForm.value
+  if (!form.name.trim()) return 'Bitte einen Namen eingeben.'
+  if (form.allocationSource === 'FIXED' && !form.amount) {
+    return form.group === 'SAVINGS' ? 'Bitte eine Rate eingeben oder unter „Mehr“ die Zuteilung ausschalten.' : 'Bitte einen Betrag je Periode eingeben.'
+  }
+  return null
+}
+
 async function saveEnvelope() {
+  envelopeError.value = validateEnvelope()
+  if (envelopeError.value) return
   envelopeSaving.value = true
   try {
     const isEdit = Boolean(envelopeEditId.value)
     // Ein neuer Betrag wirkt ab der naechsten noch nicht gebuchten Periode
     // (ADR-0005); Frequenz und Start sind nach dem Anlegen fest.
     const rule = {
-      name: envelopeForm.value.name,
+      name: envelopeForm.value.name.trim(),
       group: envelopeForm.value.group,
       allocationSource: envelopeForm.value.allocationSource,
       allocationAmount: envelopeForm.value.allocationSource === 'FIXED' ? envelopeForm.value.amount : null,
       targetAmount: envelopeForm.value.targetAmount || null,
+      targetDate: envelopeForm.value.targetAmount && envelopeForm.value.targetDate
+        ? formatDateToInputString(envelopeForm.value.targetDate)
+        : null,
       // Ohne Konten nicht mitschicken: Die Bindung bleibt dann, wie sie ist.
       ...(accounts.value.length > 0
         ? { accountIds: envelopeForm.value.accountIds, primaryAccountId: envelopeForm.value.primaryAccountId }
@@ -138,7 +166,7 @@ async function saveEnvelope() {
     emit('changed')
     emit('notice', { severity: 'success', text: isEdit ? 'Umschlag wurde aktualisiert.' : 'Umschlag wurde angelegt.' })
   } catch (error: any) {
-    emit('notice', { severity: 'error', text: 'Umschlag konnte nicht gespeichert werden: ' + (error.statusMessage || error.message) })
+    envelopeError.value = 'Umschlag konnte nicht gespeichert werden: ' + (error.statusMessage || error.message)
   } finally {
     envelopeSaving.value = false
   }
@@ -212,7 +240,7 @@ function openClose(envelope: EnvelopeItem) {
 async function saveClose() {
   if (!closingEnvelope.value) return
   if (!closeForm.value.closedAt) {
-    closeError.value = 'Bitte einen Stichtag wählen.'
+    closeError.value = 'Bitte ein Datum wählen, zu dem geschlossen wird.'
     return
   }
   if (!closeForm.value.targetId) {
@@ -235,11 +263,11 @@ async function saveClose() {
   } catch (error: any) {
     const reason = error.data?.data?.reason
     closeError.value = reason === 'active-plans'
-      ? 'An diesem Umschlag hängen noch Pläne, die über den Stichtag hinaus laufen. Bitte zuerst umhängen oder beenden.'
+      ? 'An diesem Umschlag hängen noch Pläne, die über dieses Datum hinaus laufen. Bitte zuerst umhängen oder beenden.'
       : reason === 'carryover-cycle'
         ? 'Das Ziel fließt selbst schon in diesen Umschlag. Bitte ein anderes Ziel wählen.'
         : error.statusCode === 409
-          ? 'Es gibt Buchungen ab dem Stichtag. Bitte zuerst auf einen anderen Umschlag umhängen oder einen späteren Stichtag wählen.'
+          ? 'Es gibt Buchungen ab diesem Datum. Bitte zuerst auf einen anderen Umschlag umhängen oder ein späteres Datum wählen.'
           : 'Umschlag konnte nicht geschlossen werden: ' + (error.statusMessage || error.message)
   } finally {
     closeSaving.value = false
@@ -258,7 +286,14 @@ defineExpose({ openCreate, openEdit, openClose, remove, deletingId })
     @save="saveEnvelope"
     @cancel="envelopeDialogOpen = false"
   >
-    <EnvelopeForm v-model="envelopeForm" :currency="currency" :frequency-locked="Boolean(envelopeEditId)" :accounts="accounts" />
+    <EnvelopeForm
+      v-model="envelopeForm"
+      :currency="currency"
+      :frequency-locked="Boolean(envelopeEditId)"
+      :accounts="accounts"
+      :balance="editBalance"
+    />
+    <Message v-if="envelopeError" severity="error" variant="simple" role="alert">{{ envelopeError }}</Message>
   </FormDialog>
 
   <!-- ADR-0004: Umschlag schließen — Saldo fließt per Verweis ins Ziel. -->
@@ -276,11 +311,11 @@ defineExpose({ openCreate, openEdit, openClose, remove, deletingId })
       Schließen ist nicht umkehrbar: Ein geschlossener Umschlag lässt sich nicht wieder öffnen.
     </Message>
     <p class="dialog-hint">
-      Ab dem Stichtag bekommt der Umschlag keine Zuteilungen mehr und nimmt keine Buchungen mehr an.
-      Sein Saldo ({{ formatMoney(balanceOf(closingEnvelope)) }}) fließt ins Ziel — auch spätere Korrekturen von Buchungen vor dem Stichtag.
+      Ab diesem Tag bekommt der Umschlag keine Zuteilungen mehr und nimmt keine Buchungen mehr an.
+      Sein Saldo ({{ formatMoney(balanceOf(closingEnvelope)) }}) fließt ins Ziel — auch spätere Korrekturen von Buchungen davor.
       Für einen Wechsel der Frequenz zuerst den neuen Umschlag anlegen, dann den alten hinein schließen.
     </p>
-    <FormFieldRow label="Stichtag" html-for="close-date">
+    <FormFieldRow label="Schließen zum" html-for="close-date">
       <DatePicker id="close-date" v-model="closeForm.closedAt" show-icon date-format="dd.mm.yy" />
     </FormFieldRow>
     <FormFieldRow label="Ziel" html-for="close-target" wide>

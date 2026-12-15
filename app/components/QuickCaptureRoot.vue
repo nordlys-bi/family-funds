@@ -352,6 +352,16 @@ async function save() {
       </button>
     </FormFieldRow>
 
+    <!-- Betrag und Beschreibung fuellt man bei jeder Buchung aus, also
+         stehen sie zusammen oben; der Rest hat meist schon Vorgaben. -->
+    <FormFieldRow v-if="isBooking" label="Beschreibung" html-for="quick-capture-description" wide>
+      <InputText
+        id="quick-capture-description"
+        v-model="form.description"
+        :placeholder="isExpense ? 'z. B. Einkauf bei Rewe' : 'z. B. Gehalt'"
+      />
+    </FormFieldRow>
+
     <template v-if="isAccountTransfer">
       <FormFieldRow label="Von" html-for="quick-capture-from-account" wide>
         <Select
@@ -460,11 +470,12 @@ async function save() {
       „Zu verteilen“ startet am {{ ledgerStartLabel }}. Diese Buchung zählt nur in den Auswertungen.
     </Message>
 
-    <FormFieldRow :label="isBooking ? 'Beschreibung' : 'Notiz'" html-for="quick-capture-description" wide>
+    <!-- Bei Umbuchungen ist es nur eine Notiz: weiter unten. -->
+    <FormFieldRow v-if="!isBooking" label="Notiz" html-for="quick-capture-description" wide>
       <InputText
         id="quick-capture-description"
         v-model="form.description"
-        :placeholder="{ expense: 'z. B. Einkauf bei Rewe', income: 'z. B. Gehalt', transfer: 'z. B. Rest vom Monat', accountTransfer: 'z. B. Geld abheben' }[kind]"
+        :placeholder="kind === 'accountTransfer' ? 'z. B. Geld abheben' : 'z. B. Rest vom Monat'"
       />
     </FormFieldRow>
 
