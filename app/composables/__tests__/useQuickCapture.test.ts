@@ -78,6 +78,14 @@ describe('useQuickCapture — open()', () => {
     qc.open('expense')
     expect(qc.envelopeId.value).toBeNull()
   })
+
+  it('open("transfer") belegt Von/Nach vor und vergisst sie beim naechsten Oeffnen (#203)', () => {
+    const qc = useQuickCapture()
+    qc.open('transfer', { toEnvelopeId: 'env-7', amountCents: 1250 })
+    expect(qc.prefill.value).toMatchObject({ fromEnvelopeId: null, toEnvelopeId: 'env-7', amountCents: 1250 })
+    qc.open('transfer', { fromEnvelopeId: 'unassigned' })
+    expect(qc.prefill.value).toMatchObject({ fromEnvelopeId: 'unassigned', toEnvelopeId: null, amountCents: null })
+  })
 })
 
 describe('useQuickCapture — close()', () => {

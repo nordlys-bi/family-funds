@@ -13,14 +13,21 @@ const isClerkMode = config.public.authMode === 'clerk'
 // Issue #91: globales Erfassen von jeder Seite aus. Nur moeglich, wenn
 // ein aktiver Haushalt gewaehlt ist (sonst fehlt das POST-Ziel).
 const canQuickCapture = computed(() => Boolean(activeHousehold.value))
-const openQuickCapture = (kind: 'expense' | 'income' = 'expense') => {
+// #203: "Erfassen" nimmt den Kontext der Seite mit — Einnahmen-Liste: Einnahme,
+// Konto-Detail: Ausgabe mit diesem Konto, Umschlag-Detail: Ausgabe mit diesem
+// Umschlag, sonst eine Ausgabe ohne Vorbelegung.
+const openQuickCapture = () => {
   if (!canQuickCapture.value) return
-  quickCapture.open(kind)
+  const id = typeof route.params.id === 'string' ? route.params.id : null
+  if (route.path.startsWith('/transactions/income')) quickCapture.open('income')
+  else if (id && route.path.startsWith('/households/accounts/')) quickCapture.open('expense', { accountId: id })
+  else if (id && route.path.startsWith('/budgeting/envelopes/')) quickCapture.open('expense', { envelopeId: id })
+  else quickCapture.open('expense')
 }
 
-// Tastenkuerzel "e" (Desktop): neue Ausgabe erfassen. Der Helper feuert
+// Tastenkuerzel "e" (Desktop): neue Buchung erfassen. Der Helper feuert
 // nur bei physischer Tastatur und ignoriert Eingabefelder.
-useDesktopShortcut('e', () => openQuickCapture('expense'))
+useDesktopShortcut('e', openQuickCapture)
 
 const householdOptions = computed(() =>
   households.value.map((household) => ({
@@ -304,7 +311,7 @@ onBeforeUnmount(() => {
             label="Erfassen"
             icon="pi pi-plus"
             severity="success"
-            @click="openQuickCapture('expense')"
+            @click="openQuickCapture"
           />
           <!-- Mock-Mode-Badge: nur sichtbar, solange Clerk-Keys nicht gesetzt sind.
                In Production (Clerk-Mode) für End-User ausgeblendet — der Hinweis

@@ -58,7 +58,6 @@ const notice = ref<Notice | null>(null)
 const dialogs = ref<{
   openEdit: (envelope: EnvelopeItem) => void
   openClose: (envelope: EnvelopeItem) => void
-  openTransfer: (envelope: EnvelopeItem, preset?: { direction: 'out' | 'in'; amountCents: number }) => void
   remove: (envelope: EnvelopeItem) => Promise<void>
 } | null>(null)
 
@@ -381,13 +380,17 @@ onBeforeUnmount(() => {
 })
 
 // === Aktionen ==========================================================
-// Umbuchen ist eine Buchung (ADR-0005: auch MEMBER).
+// Umbuchen ist eine Buchung (ADR-0005: auch MEMBER). Ein Modell (#203):
+// Von/Nach im Erfassen-Dialog; aus dem Umschlag heraus ist Nach = dieser,
+// denn meist fehlt hier etwas. Der Betrag bleibt leer.
+const quickCapture = useQuickCapture()
 function openTransfer() {
-  if (envelope.value) dialogs.value?.openTransfer(envelope.value)
+  quickCapture.open('transfer', { toEnvelopeId: envelopeId.value })
 }
 
+// "Ausgleichen" bei negativem Saldo: Nach = dieser, Betrag = Ueberziehung.
 function openBalanceFix() {
-  if (envelope.value) dialogs.value?.openTransfer(envelope.value, { direction: 'in', amountCents: -balance.value })
+  quickCapture.open('transfer', { toEnvelopeId: envelopeId.value, amountCents: -balance.value })
 }
 
 const actionMenu = ref<InstanceType<typeof Menu> | null>(null)

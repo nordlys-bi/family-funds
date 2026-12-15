@@ -41,6 +41,13 @@ type QuickCaptureState = {
    * "Bezahlt mit" einer Buchung, ohne Vorauswahl aus dem Umschlag.
    */
   accountId: string | null
+  /**
+   * Umbuchung (#203): Von/Nach vorbelegen. Aus einem Umschlag heraus ist
+   * Nach = dieser, von der "Zu verteilen"-Karte Von = Zu verteilen
+   * (`UNASSIGNED_ENVELOPE`). Ohne Angabe bleibt die Seite leer und Pflicht.
+   */
+  fromEnvelopeId: string | null
+  toEnvelopeId: string | null
   /** Vorschlag aus der Deckung (#198): Ziel-Konto, Betrag in Cent, Notiz. */
   toAccountId: string | null
   amountCents: number | null
@@ -49,6 +56,8 @@ type QuickCaptureState = {
 
 export type QuickCaptureOptions = {
   envelopeId?: string | null
+  fromEnvelopeId?: string | null
+  toEnvelopeId?: string | null
   accountId?: string | null
   toAccountId?: string | null
   amountCents?: number | null
@@ -60,6 +69,8 @@ export function useQuickCapture() {
     open: false,
     kind: 'expense',
     envelopeId: null,
+    fromEnvelopeId: null,
+    toEnvelopeId: null,
     accountId: null,
     toAccountId: null,
     amountCents: null,
@@ -75,7 +86,13 @@ export function useQuickCapture() {
   const kind = computed(() => state.value.kind)
   const envelopeId = computed(() => state.value.envelopeId)
   const accountId = computed(() => state.value.accountId)
-  const prefill = computed(() => ({ toAccountId: state.value.toAccountId, amountCents: state.value.amountCents, note: state.value.note }))
+  const prefill = computed(() => ({
+    fromEnvelopeId: state.value.fromEnvelopeId,
+    toEnvelopeId: state.value.toEnvelopeId,
+    toAccountId: state.value.toAccountId,
+    amountCents: state.value.amountCents,
+    note: state.value.note,
+  }))
 
   /**
    * Oeffnet den Erfassen-Dialog. Default-Art: Ausgabe. `envelopeId`
@@ -87,6 +104,8 @@ export function useQuickCapture() {
       open: true,
       kind: nextKind,
       envelopeId: options?.envelopeId ?? null,
+      fromEnvelopeId: options?.fromEnvelopeId ?? null,
+      toEnvelopeId: options?.toEnvelopeId ?? null,
       accountId: options?.accountId ?? null,
       toAccountId: options?.toAccountId ?? null,
       amountCents: options?.amountCents ?? null,

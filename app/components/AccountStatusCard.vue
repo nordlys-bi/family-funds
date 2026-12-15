@@ -11,6 +11,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AccountStatus, CoverageFinding, SuggestedTransfer } from '~/utils/account-coverage'
+import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
 
 const props = defineProps<{
   status: AccountStatus
@@ -139,7 +140,7 @@ function detail(finding: CoverageFinding) {
             size="small"
             severity="secondary"
             text
-            @click="quickCapture.open('transfer')"
+            @click="quickCapture.open('transfer', { fromEnvelopeId: UNASSIGNED_ENVELOPE })"
           />
           <NuxtLink v-if="finding.kind === 'missing' && finding.accountId" :to="reconcileLink(finding.accountId)" class="account-status__link">
             Andere Ursache? Abgleichen
