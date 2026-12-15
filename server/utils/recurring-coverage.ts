@@ -12,6 +12,7 @@ import {
   getRecurringPeriodsInMonth,
   isDateInBucket,
 } from './recurring-periods'
+import { summarizePlanMonth, type SchedulePlan } from './plan-schedule'
 
 export type CoveragePlanLike = {
   id: string
@@ -98,24 +99,26 @@ export function computePlanCoverage(
 
 /**
  * Issue #98: zaehlt fuer eine Plan-Liste, wie viele in diesem Monat
- * faellig sind (`due > 0`) und davon wie viele noch nicht voll gedeckt
- * (`percent < 100`).
+ * faellig sind und davon wie viele noch offen. Seit issue #201 nach
+ * derselben Regel wie die Seite "Planung" (`plan-schedule.ts`): faellig
+ * am Plantag, bezahlt zaehlt die Buchungen im Monat. Sonst zeigte der
+ * Handlungsbedarf andere Zahlen als die Seite, auf die er verlinkt.
  */
 export function countOpenPlans(
   plans: CoveragePlanLike[],
   transactions: CoveragePlanTx[],
   monthStart: Date,
   monthEnd: Date,
+  today: Date = new Date(),
 ): { due: number; open: number } {
-  const paidByPlan = indexPaidBuckets(plans, transactions, monthStart, monthEnd)
   let due = 0
   let open = 0
   for (const plan of plans) {
-    const coverage = computePlanCoverage(plan, paidByPlan, monthStart, monthEnd)
-    if (coverage.due > 0) {
-      due += 1
-      if (coverage.percent < 100) open += 1
-    }
+    const booked = transactions.filter((tx) => tx.planId === plan.id).map((tx) => tx.date)
+    const { status } = summarizePlanMonth(plan as SchedulePlan, booked, monthStart, monthEnd, today)
+    if (status === 'none') continue
+    due += 1
+    if (status !== 'paid') open += 1
   }
   return { due, open }
 }

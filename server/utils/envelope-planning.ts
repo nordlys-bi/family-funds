@@ -38,6 +38,8 @@ export type PlanValues = {
   endDate: Date | null
   /** null = kein Umschlag. */
   envelopeId: string | null
+  /** Issue #201: "Bezahlt mit" / "Eingang auf"; null = beim Abhaken waehlen. */
+  accountId: string | null
 }
 
 export type EnvelopeChanges = {
@@ -94,9 +96,24 @@ async function assertPlanChangeFitsEnvelope(db: PlanningDb, householdId: string,
   if (!unchanged) await assertPlanFitsEnvelope(db, householdId, next)
 }
 
+/**
+ * Issue #201: Das Konto gehoert zum Haushalt und ist nicht geschlossen. Ob es am
+ * Tag einer Faelligkeit laeuft, prueft erst die Buchung; der Plan legt nur die
+ * Vorauswahl fest.
+ */
+async function assertPlanAccount(db: PlanningDb, householdId: string, accountId: string | null | undefined, today: Date) {
+  if (!accountId) return
+  const account = await db.account.findFirst({ where: { id: accountId, householdId }, select: { closedAt: true } })
+  if (!account) throw createError({ statusCode: 404, statusMessage: 'Account not found.' })
+  if (account.closedAt && dayKey(account.closedAt) <= dayKey(today)) {
+    throw createError({ statusCode: 400, statusMessage: 'The account is closed.', data: { reason: 'closed' } })
+  }
+}
+
 /** Einnahmen-Plaene fliessen in keine Zuteilung ein und buchen deshalb nicht nach. */
 export async function createPlan(householdId: string, kind: PlanningKind, values: PlanValues, { db = prisma, today = new Date() }: PlanningContext = {}) {
   await assertPlanFitsEnvelope(db, householdId, values)
+  await assertPlanAccount(db, householdId, values.accountId, today)
   if (kind === 'incomePlan') return db.incomePlan.create({ data: { householdId, ...values } })
 
   await ensureAllocations(householdId, today, db)
@@ -112,6 +129,9 @@ export async function updatePlan(
   { db = prisma, today = new Date() }: PlanningContext = {},
 ) {
   const where = { id: planId, householdId }
+  // Nur ein neu gewaehltes Konto pruefen: Ein inzwischen geschlossenes darf
+  // eine Umbenennung nicht blockieren.
+  await assertPlanAccount(db, householdId, changes.accountId, today)
   if (kind === 'incomePlan') {
     const existing = await db.incomePlan.findFirst({ where })
     if (!existing) throw createError({ statusCode: 404, statusMessage: 'Income plan not found.' })

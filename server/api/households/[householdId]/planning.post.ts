@@ -10,7 +10,7 @@ import {
 import { createPlan } from '../../../utils/envelope-planning'
 import { parseEnvelopeSide } from '../../../utils/envelope-transfer'
 import { defineApiResponse } from '../../../utils/api-response'
-import { parseUuidParam } from '../../../utils/validation'
+import { parseOptionalId, parseUuidParam } from '../../../utils/validation'
 
 type PlanningCreateBody = {
   kind: string
@@ -24,6 +24,8 @@ type PlanningCreateBody = {
   // Transaktion diesen Umschlag; ein Fixkosten-Umschlag mit Zuteilung
   // aus Plaenen (ADR-0005) teilt aus ihm zu. null = kein Umschlag.
   envelopeId?: string | null
+  // Issue #201: "Bezahlt mit" / "Eingang auf", null = kein Konto.
+  accountId?: string | null
 }
 
 // Budgets und Sparziele werden seit ADR-0005 als Umschlaege ueber
@@ -52,6 +54,7 @@ export default defineEventHandler(async (event) => {
     startDate: parseDateInput(body.startDate, 'Start date'),
     endDate: parseOptionalDateInput(body.endDate),
     envelopeId: parseEnvelopeSide(body.envelopeId) ?? null,
+    accountId: parseOptionalId(body.accountId, 'accountId') ?? null,
   })
 
   return defineApiResponse({ kind, item })

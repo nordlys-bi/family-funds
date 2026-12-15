@@ -53,7 +53,7 @@ function fixedCostPlan(overrides: Record<string, unknown> = {}) {
   }
 }
 
-const planValues = { name: 'Strom', amount: 5000, frequency: 'MONTHLY' as const, startDate: day(2026, 11, 1), endDate: null, envelopeId: 'env' }
+const planValues = { name: 'Strom', amount: 5000, frequency: 'MONTHLY' as const, startDate: day(2026, 11, 1), endDate: null, envelopeId: 'env', accountId: null }
 
 function setup(seed: Partial<InMemoryTables> = {}) {
   const { db, tables } = createInMemoryDb({ household: [household], envelope: [envelope()], ...seed })
@@ -182,6 +182,30 @@ describe('fixed-cost plans', () => {
     await expect(updatePlan(HH, 'fixedCostPlan', 'plan', { name: 'x' }, ctx)).rejects.toMatchObject({ statusCode: 404 })
     await expect(deleteFixedCostPlan(HH, 'plan', ctx)).rejects.toMatchObject({ statusCode: 404 })
     await expect(createPlan(HH, 'fixedCostPlan', { ...planValues, envelopeId: 'missing' }, ctx)).rejects.toMatchObject({ statusCode: 404 })
+  })
+})
+
+describe('plan account (issue #201)', () => {
+  const account = (overrides: Record<string, unknown> = {}) => ({ id: 'giro', householdId: HH, name: 'Giro', closedAt: null, ...overrides })
+
+  it('stores an open account of the household', async () => {
+    const { tables, ctx } = setup({ account: [account()], fixedCostPlan: [fixedCostPlan()] })
+    await createPlan(HH, 'incomePlan', { ...planValues, accountId: 'giro' }, ctx)
+    await updatePlan(HH, 'fixedCostPlan', 'plan', { accountId: 'giro' }, ctx)
+    expect(tables.incomePlan[0]).toMatchObject({ accountId: 'giro' })
+    expect(tables.fixedCostPlan[0]).toMatchObject({ accountId: 'giro' })
+  })
+
+  it('rejects a foreign or closed account', async () => {
+    const { ctx } = setup({ account: [account({ householdId: 'other' }), account({ id: 'alt', closedAt: day(2026, 11, 1) })] })
+    await expect(createPlan(HH, 'fixedCostPlan', { ...planValues, accountId: 'giro' }, ctx)).rejects.toMatchObject({ statusCode: 404 })
+    await expect(createPlan(HH, 'fixedCostPlan', { ...planValues, accountId: 'alt' }, ctx)).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('keeps a plan editable when its account closed later', async () => {
+    const { tables, ctx } = setup({ account: [account({ closedAt: day(2026, 11, 1) })], fixedCostPlan: [fixedCostPlan({ accountId: 'giro' })] })
+    await updatePlan(HH, 'fixedCostPlan', 'plan', { name: 'Kaltmiete' }, ctx)
+    expect(tables.fixedCostPlan[0]).toMatchObject({ name: 'Kaltmiete', accountId: 'giro' })
   })
 })
 

@@ -63,3 +63,17 @@ export function parseOptionalUuidQuery(
 
   return value
 }
+
+/**
+ * Optionale UUID aus einem Body-Feld (issue #201, z. B. `accountId` am Plan):
+ * `undefined` = Feld fehlt, bleibt also wie es ist; `null` oder '' = bewusst
+ * leer. Ein anderer Wert muss eine UUID sein.
+ */
+export function parseOptionalId(value: unknown, fieldName = 'id'): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null || value === '') return null
+  if (typeof value !== 'string' || !UUID_V4_REGEX.test(value.trim())) {
+    throw createError({ statusCode: 400, statusMessage: `Invalid ${fieldName}: must be a UUID` })
+  }
+  return value.trim()
+}

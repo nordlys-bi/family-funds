@@ -8,7 +8,7 @@ import {
   parseOptionalDateInput,
 } from '../../../utils/planning'
 import { defineApiResponse } from '../../../utils/api-response'
-import { parseUuidParam } from '../../../utils/validation'
+import { parseOptionalId, parseUuidParam } from '../../../utils/validation'
 import { updatePlan } from '../../../utils/envelope-planning'
 import { parseEnvelopeSide } from '../../../utils/envelope-transfer'
 
@@ -25,6 +25,8 @@ type PlanningUpdateBody = {
   // bleibt). Beim "Als bezahlt/erhalten markieren"-Flow erbt die
   // neue Transaktion diesen Umschlag.
   envelopeId?: string | null
+  // Issue #201: "Bezahlt mit" / "Eingang auf", null = kein Konto.
+  accountId?: string | null
 }
 
 // Budgets und Sparziele werden seit ADR-0005 ueber PATCH .../envelopes/:id
@@ -54,6 +56,7 @@ export default defineEventHandler(async (event) => {
     ...(body.startDate ? { startDate: parseDateInput(body.startDate, 'Start date') } : {}),
     ...(body.endDate !== undefined ? { endDate: parseOptionalDateInput(body.endDate) } : {}),
     envelopeId: parseEnvelopeSide(body.envelopeId),
+    accountId: parseOptionalId(body.accountId, 'accountId'),
   })
 
   return defineApiResponse({ kind, item })
