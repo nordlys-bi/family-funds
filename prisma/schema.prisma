@@ -144,7 +144,8 @@ model Envelope {
   // Aenderung wirkt ab der naechsten noch nicht gebuchten.
   allocationAmount      Int? // Cent value
   targetAmount          Int? // Cent value, Sparziel
-  // Aus SavingsGoal.endDate uebernommen, derzeit ohne Oberflaeche und Wirkung.
+  // Zieldatum eines Sparziels (aus SavingsGoal.endDate uebernommen). Nur fuer
+  // den Raten-Vorschlag im Formular (#205), ohne Wirkung auf Buchungen.
   targetDate            DateTime?
   balanceSince          DateTime
   // Gesetzt, wenn ein Umschlag ohne Zuteilung eine Regel bekommt: Perioden
