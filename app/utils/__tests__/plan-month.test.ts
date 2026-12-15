@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allPlans, frequencyUnit, markDate, monthPlans, openAmount, partialText, type PlanMonthItem } from '../plan-month'
+import { allPlans, envelopePlanHint, envelopePlans, frequencyUnit, markDate, monthPlans, openAmount, partialText, type PlanMonthItem } from '../plan-month'
 
 function plan(overrides: Partial<PlanMonthItem> = {}): PlanMonthItem {
   return {
@@ -70,5 +70,34 @@ describe('markDate', () => {
 
   it('keeps a due date in another month', () => {
     expect(markDate(new Date(2027, 0, 5, 12).toISOString(), today)).toEqual(new Date(2027, 0, 5, 12))
+  })
+})
+
+describe('envelopePlans', () => {
+  it('lists due plans first, then the rest by next due date, fixed costs before income', () => {
+    const list = envelopePlans([
+      plan({ id: 'later', envelopeId: 'e', status: 'none', nextDueDate: '2027-03-01T11:00:00.000Z' }),
+      plan({ id: 'soon', envelopeId: 'e', status: 'none', nextDueDate: '2027-01-15T11:00:00.000Z' }),
+      plan({ id: 'paid', envelopeId: 'e', status: 'paid', nextOpenDate: null }),
+      plan({ id: 'over', envelopeId: 'e', status: 'overdue' }),
+      plan({ id: 'salary', envelopeId: 'e', kind: 'income' }),
+      plan({ id: 'other', envelopeId: 'x' }),
+    ], 'e')
+    expect(list.map((item) => item.id)).toEqual(['over', 'paid', 'soon', 'later', 'salary'])
+  })
+})
+
+describe('envelopePlanHint', () => {
+  it('counts running plans and open ones', () => {
+    const plans = [
+      plan({ id: 'a', envelopeId: 'e', status: 'overdue' }),
+      plan({ id: 'b', envelopeId: 'e', status: 'paid' }),
+      plan({ id: 'c', envelopeId: 'e', status: 'none' }),
+      plan({ id: 'ended', envelopeId: 'e', status: 'none', nextDueDate: null }),
+      plan({ id: 'x', envelopeId: 'x' }),
+    ]
+    expect(envelopePlanHint(plans, 'e')).toBe('3 Pläne · 1 offen')
+    expect(envelopePlanHint([plan({ envelopeId: 'e', status: 'paid' })], 'e')).toBe('1 Plan')
+    expect(envelopePlanHint(plans, 'none')).toBeNull()
   })
 })

@@ -87,3 +87,28 @@ export function markDate(nextOpenDate: string | null, today: Date = new Date()):
  * dort "noch nicht gewaehlt"; der Server bekommt fuer beides `null`.
  */
 export const UNASSIGNED_ENVELOPE = 'unassigned'
+
+/**
+ * Plaene eines Umschlags (Detailseite, #202): erst was im Monat faellig ist
+ * (wie in der Monatsansicht), danach die uebrigen nach naechster Faelligkeit.
+ * Fixkosten vor Einnahmen.
+ */
+export function envelopePlans(plans: PlanMonthItem[], envelopeId: string): PlanMonthItem[] {
+  const own = plans.filter((plan) => plan.envelopeId === envelopeId)
+  return (['fixedCost', 'income'] as const).flatMap((kind) => [
+    ...monthPlans(own, kind),
+    ...allPlans(own.filter((plan) => plan.status === 'none'), kind),
+  ])
+}
+
+/**
+ * Kurzer Hinweis in der Umschlagliste (#202), z. B. "3 Pläne · 1 offen".
+ * Zaehlt nur laufende Plaene; null, wenn der Umschlag keine hat.
+ */
+export function envelopePlanHint(plans: PlanMonthItem[], envelopeId: string): string | null {
+  const running = plans.filter((plan) => plan.envelopeId === envelopeId && plan.nextDueDate !== null)
+  if (running.length === 0) return null
+  const open = running.filter((plan) => plan.status === 'open' || plan.status === 'overdue').length
+  const label = `${running.length} ${running.length === 1 ? 'Plan' : 'Pläne'}`
+  return open > 0 ? `${label} · ${open} offen` : label
+}

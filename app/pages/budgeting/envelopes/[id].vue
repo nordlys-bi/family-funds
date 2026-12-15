@@ -26,6 +26,7 @@ import {
   periodStartDay,
   trendVersusPreviousPeriod,
 } from '~/utils/envelope-detail'
+import { envelopePlans, type PlanKind, type PlanMonthItem } from '~/utils/plan-month'
 
 definePageMeta({ layout: 'default' })
 
@@ -163,17 +164,52 @@ async function loadHistory() {
   }
 }
 
+// === Plaene dieses Umschlags (#202) =====================================
+// Derselbe Endpoint wie die Seite "Planung", fuer den laufenden Monat; die
+// Auswahl auf diesen Umschlag passiert im Client.
+const planData = ref<{ hasAccounts: boolean; plans: PlanMonthItem[] } | null>(null)
+const planError = ref<string | null>(null)
+const planDialogs = ref<{
+  openCreate: (kind: PlanKind, envelopeId?: string) => void
+  openEdit: (plan: PlanMonthItem) => void
+  openMark: (plan: PlanMonthItem) => void
+  bookNow: (plan: PlanMonthItem) => void
+  remove: (plan: PlanMonthItem) => void
+  canBookNow: (plan: PlanMonthItem) => boolean
+  bookingId: string | null
+} | null>(null)
+
+async function loadPlans() {
+  if (!householdId.value) return
+  planError.value = null
+  try {
+    planData.value = await $fetch<{ hasAccounts: boolean; plans: PlanMonthItem[] }>(`/api/households/${householdId.value}/plans`)
+  } catch (error: any) {
+    planError.value = 'Pläne konnten nicht geladen werden: ' + (error.statusMessage || error.message)
+  }
+}
+
+const ownPlans = computed(() => envelopePlans(planData.value?.plans ?? [], envelopeId.value))
+// Der Abschnitt erscheint, sobald der Umschlag Plaene hat oder seine
+// Zuteilung aus Plaenen kommt (dann auch leer, mit "Plan hinzufuegen").
+const showPlans = computed(() => ownPlans.value.length > 0 || envelope.value?.allocationSource === 'PLANS')
+
+// Ein abgehakter Plan bewegt Saldo und Verlauf: alles neu laden.
+async function onPlansChanged() {
+  await Promise.all([reload(), loadPlans()])
+}
+
 async function reload() {
   await Promise.all([loadEnvelopes(), loadHistory()])
 }
 
 onMounted(async () => {
   await fetchHouseholds()
-  await reload()
+  await Promise.all([reload(), loadPlans()])
 })
-watch(householdId, reload)
+watch(householdId, () => Promise.all([reload(), loadPlans()]))
 // Der globale Erfassen-Dialog bucht auch von hier aus: Saldo und Verlauf neu holen.
-watch(useQuickCapture().savedTick, reload)
+watch(useQuickCapture().savedTick, () => Promise.all([reload(), loadPlans()]))
 // Vorgaenger/Nachfolger-Links bleiben in derselben Komponente — bei neuer
 // ID alles neu laden statt veraltete Daten zu zeigen.
 watch(envelopeId, () => {
@@ -732,6 +768,49 @@ function onDeleted(id: string) {
 
       <div class="detail-layout">
         <div class="detail-main">
+          <!-- Plaene dieses Umschlags (#202): dieselben Zeilen wie auf "Planung",
+               mit beiden Haekchen; neue Plaene mit vorbelegtem Umschlag. -->
+          <article v-if="showPlans" class="panel plans-panel">
+            <div class="panel__head">
+              <h2>Pläne dieses Umschlags</h2>
+              <NuxtLink to="/budgeting/plans" class="plans-panel__link">In Planung öffnen</NuxtLink>
+            </div>
+            <p v-if="planError" class="panel__error">{{ planError }}</p>
+            <p v-else-if="planData && ownPlans.length === 0" class="panel__placeholder">
+              Die Zuteilung kommt aus Plänen, aber diesem Umschlag ist noch keiner zugeordnet.
+            </p>
+            <div v-if="ownPlans.length > 0" class="plans-panel__list">
+              <PlanRow
+                v-for="plan in ownPlans"
+                :key="plan.id"
+                :plan="plan"
+                mode="month"
+                :currency="currencyCode"
+                :can-manage="canManageHousehold"
+                :can-book-now="planDialogs?.canBookNow(plan) ?? false"
+                :booking="planDialogs?.bookingId === plan.id"
+                :show-envelope="false"
+                @book-now="planDialogs?.bookNow($event)"
+                @mark="planDialogs?.openMark($event)"
+                @edit="planDialogs?.openEdit($event)"
+                @remove="planDialogs?.remove($event)"
+              />
+            </div>
+            <p v-if="envelope.allocationSource === 'PLANS' && period" class="panel__note">
+              Zuteilung daraus in dieser Periode: {{ formatMoney(period.allocation) }}
+            </p>
+            <div v-if="canManageHousehold && !isClosed" class="plans-panel__actions">
+              <Button
+                label="Plan hinzufügen"
+                icon="pi pi-plus"
+                size="small"
+                severity="secondary"
+                outlined
+                @click="planDialogs?.openCreate('fixedCost', envelopeId)"
+              />
+            </div>
+          </article>
+
           <!-- Ereignisliste, nach Budgetperiode gruppiert -->
           <article class="panel" :aria-busy="historyLoading">
             <h2>Saldo-Ereignisse · {{ rangeHeading }}</h2>
@@ -846,7 +925,7 @@ function onDeleted(id: string) {
             <h2>Zuteilung</h2>
             <p class="aside-allocation">
               <template v-if="envelope.allocationSource === 'FIXED'">{{ formatMoney(envelope.allocationAmount ?? 0) }} / {{ frequencyLabel(envelope.frequency) }}</template>
-              <template v-else-if="envelope.allocationSource === 'PLANS'">Aus Fixkosten-Plänen, {{ frequencyLabel(envelope.frequency) }}</template>
+              <template v-else-if="envelope.allocationSource === 'PLANS'">Aus den Plänen dieses Umschlags, {{ frequencyLabel(envelope.frequency) }}</template>
               <template v-else>Keine regelmäßige Zuteilung</template>
             </p>
             <h3 v-if="successor || predecessors.length > 0">Verknüpfte Umschläge</h3>
@@ -905,6 +984,8 @@ function onDeleted(id: string) {
         </template>
         <Message v-if="transferEditError" severity="error" variant="simple">{{ transferEditError }}</Message>
       </FormDialog>
+
+      <PlanDialogs ref="planDialogs" :has-accounts="planData?.hasAccounts ?? false" @changed="onPlansChanged" />
 
       <EnvelopeActionDialogs
         v-if="householdId"
@@ -1217,6 +1298,22 @@ function onDeleted(id: string) {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.plans-panel__link {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.plans-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.plans-panel__actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .panel__placeholder,
