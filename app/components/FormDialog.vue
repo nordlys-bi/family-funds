@@ -35,6 +35,8 @@ defineProps<{
   /** Severity des Submit-Buttons (issue #38: 'success' fuer Einzahlen,
       'danger' fuer Entnehmen). Default = Primary. */
   submitSeverity?: 'success' | 'danger' | 'primary' | 'secondary' | 'info' | 'warning' | 'contrast' | null
+  /** Submit sperren, bis eine Bedingung erfuellt ist (z. B. Name eingetippt, #206). */
+  submitDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -78,6 +80,7 @@ function handleHide() {
           :label="submitLabel ?? 'Speichern'"
           icon="pi pi-check"
           :loading="saving ?? false"
+          :disabled="submitDisabled ?? false"
           :severity="submitSeverity ?? undefined"
         />
       </div>

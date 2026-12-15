@@ -1,192 +1,81 @@
+<!--
+  Haushalt (#206): eine Seite mit Reitern statt drei Seiten mit
+  Ueberschneidungen. Allgemein | Mitglieder | Einstellungen | Mein Profil.
+  Der Reiter steht in der URL (?tab=), damit die alten Routen
+  /households/members und /households/settings darauf umleiten und Links
+  direkt auf einen Reiter zeigen koennen. Der Haushaltswechsel bleibt im Kopf.
+-->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import type { HouseholdInfo } from '~/composables/useHousehold'
+import { computed } from 'vue'
+import Tabs from 'primevue/tabs'
+import TabList from 'primevue/tablist'
+import Tab from 'primevue/tab'
 
 definePageMeta({ layout: 'default' })
 
-type HouseholdMember = {
-  id: string
-  role: 'OWNER' | 'MEMBER'
-  user: { id: string; email: string; displayName: string | null; oidcSubject: string }
-}
+const TABS = [
+  { value: 'allgemein', label: 'Allgemein' },
+  { value: 'mitglieder', label: 'Mitglieder' },
+  { value: 'einstellungen', label: 'Einstellungen' },
+  { value: 'profil', label: 'Mein Profil' },
+] as const
+type TabValue = (typeof TABS)[number]['value']
 
-type HouseholdDetail = {
-  id: string
-  name: string
-  currency: string
-  members: HouseholdMember[]
-  invitations: { id: string }[]
-}
+const route = useRoute()
+const router = useRouter()
 
-const { activeHousehold, canManageHousehold, loading: householdsLoading, fetchHouseholds, setActiveHousehold } = useHousehold()
-
-const currentHousehold = ref<HouseholdDetail | null>(null)
-const currentLoading = ref(false)
-const createHouseholdLoading = ref(false)
-const createDialogOpen = ref(false)
-const message = ref<{ severity: 'success' | 'warn' | 'error'; text: string } | null>(null)
-
-// Issue #81: Währung fest auf EUR. Multi-Currency-Support ist Over-Engineering
-// für die aktuelle Phase (primär deutschsprachige Familien). Statt Select +
-// ISO-Validierung wird die Währung hart im Payload gesetzt; im Form-Dialog
-// wird sie als nicht-editierbarer Hinweis angezeigt.
-const createForm = ref({ name: '' })
-const FIXED_CURRENCY = 'EUR'
-
-const activeHouseholdId = computed(() => activeHousehold.value?.id ?? null)
-
-// Issue #99: "ein Anlegen-Affordance pro Seite" — solange die Kein-
-// Haushalt-Karte (mit eigenem "Neuen Haushalt erstellen"-Button) sichtbar
-// ist, wird der Toolbar-Button ausgeblendet.
-const showNoHouseholdCard = computed(
-  () => !currentLoading.value && !householdsLoading.value && !currentHousehold.value,
-)
-
-const openCreateHouseholdDialog = () => {
-  createForm.value = { name: '' }
-  createDialogOpen.value = true
-}
-const closeCreateHouseholdDialog = () => {
-  createDialogOpen.value = false
-  createForm.value = { name: '' }
-}
-
-const loadCurrentHousehold = async () => {
-  currentLoading.value = true
-  try {
-    const data = await $fetch<{ household: HouseholdDetail | null }>('/api/households/current')
-    currentHousehold.value = data.household
-  } catch (error: any) {
-    message.value = { severity: 'error', text: 'Haushalt konnte nicht geladen werden: ' + (error.statusMessage || error.message) }
-  } finally {
-    currentLoading.value = false
-  }
-}
-
-const handleCreateHousehold = async () => {
-  createHouseholdLoading.value = true
-  message.value = null
-  try {
-    const data = await $fetch<{ household: HouseholdInfo }>('/api/households', {
-      method: 'POST',
-      // Issue #81: Währung fest auf EUR — siehe FIXED_CURRENCY.
-      body: { name: createForm.value.name, currency: FIXED_CURRENCY },
-    })
-    await fetchHouseholds()
-    if (data.household?.id) {
-      setActiveHousehold(data.household.id)
-    }
-    await loadCurrentHousehold()
-    closeCreateHouseholdDialog()
-    message.value = { severity: 'success', text: 'Haushalt wurde erstellt.' }
-  } catch (error: any) {
-    message.value = { severity: 'error', text: 'Haushalt konnte nicht erstellt werden: ' + (error.statusMessage || error.message) }
-  } finally {
-    createHouseholdLoading.value = false
-  }
-}
-
-useDesktopShortcut('n', () => {
-  if (!createDialogOpen.value) openCreateHouseholdDialog()
+const activeTab = computed<TabValue>(() => {
+  const value = route.query.tab
+  return TABS.some((tab) => tab.value === value) ? (value as TabValue) : 'allgemein'
 })
 
-onMounted(async () => {
-  await fetchHouseholds()
-  await loadCurrentHousehold()
-})
-watch(activeHouseholdId, async () => { await loadCurrentHousehold() })
+function selectTab(value: string | number) {
+  // replace: Reiterwechsel sind keine eigenen Verlaufsschritte.
+  router.replace({ query: { ...route.query, tab: value === 'allgemein' ? undefined : String(value) } })
+}
 </script>
 
 <template>
-  <ListPageShell title="Haushalte">
-    <template #toolbar>
-      <!-- Issue #99: nur ausblenden, nicht die ganze Toolbar — Mitglieder/
-           Settings bleiben erreichbar, auch wenn kein Haushalt aktiv ist. -->
-      <Button v-if="!showNoHouseholdCard" label="Neuer Haushalt" icon="pi pi-plus" severity="success" @click="openCreateHouseholdDialog" />
-      <NuxtLink to="/households/members">
-        <Button label="Mitglieder" icon="pi pi-users" severity="secondary" outlined />
-      </NuxtLink>
-      <NuxtLink to="/households/settings">
-        <Button label="Settings" icon="pi pi-cog" severity="secondary" outlined :disabled="!currentHousehold" />
-      </NuxtLink>
+  <ListPageShell title="Haushalt">
+    <template #segment>
+      <!-- scrollable als Rueckfall fuer sehr schmale Displays (< 360px). -->
+      <Tabs :value="activeTab" scrollable class="household-tabs" @update:value="selectTab">
+        <TabList>
+          <Tab v-for="tab in TABS" :key="tab.value" :value="tab.value">{{ tab.label }}</Tab>
+        </TabList>
+      </Tabs>
     </template>
 
-    <Message v-if="message" :severity="message.severity" variant="simple">{{ message.text }}</Message>
-
-    <section v-if="currentLoading || householdsLoading" class="loading-state">
-      <div class="loading-state__card">
-        <Kicker>Lädt</Kicker>
-        <h2>Haushaltsdaten werden geladen</h2>
-        <ProgressSpinner style="width: 42px; height: 42px" strokeWidth="4" />
-      </div>
-    </section>
-
-    <section v-if="showNoHouseholdCard" class="empty-state-empty">
-      <div class="empty-card">
-        <Kicker>Kein Haushalt aktiv</Kicker>
-        <h2>Erstelle oder wähle zuerst einen Haushalt aus</h2>
-        <p>Danach kannst du Mitglieder einladen und Settings anpassen.</p>
-        <Button label="Neuen Haushalt erstellen" icon="pi pi-plus" @click="openCreateHouseholdDialog" />
-      </div>
-    </section>
-
-    <article v-if="currentHousehold" class="overview-card">
-      <div class="overview-card__head">
-        <div>
-          <Kicker>Aktiv</Kicker>
-          <h2>{{ currentHousehold.name }}</h2>
-          <p class="overview-card__description">Währung: {{ currentHousehold.currency }}</p>
-        </div>
-      </div>
-
-      <div class="overview-card__strip">
-        <NuxtLink to="/households/members" class="overview-tile">
-          <span>Mitglieder</span>
-          <strong>{{ currentHousehold.members?.length ?? 0 }}</strong>
-        </NuxtLink>
-        <NuxtLink to="/households/members" class="overview-tile">
-          <span>Einladungen</span>
-          <strong>{{ currentHousehold.invitations?.length ?? 0 }}</strong>
-        </NuxtLink>
-        <div class="overview-tile overview-tile--accent">
-          <span>Rolle</span>
-          <strong>{{ roleLabel(canManageHousehold ? 'OWNER' : 'MEMBER') }}</strong>
-        </div>
-      </div>
-
-      <Message v-if="canManageHousehold" severity="info" variant="simple">
-        Änderungen an diesem Haushalt gelten für alle Mitglieder sofort.
-      </Message>
-    </article>
-
-    <FormDialog
-      v-model:visible="createDialogOpen"
-      header="Neuen Haushalt erstellen"
-      submit-label="Haushalt erstellen"
-      :saving="createHouseholdLoading"
-      @save="handleCreateHousehold"
-      @cancel="closeCreateHouseholdDialog"
-      width="min(34rem, 94vw)"
-    >
-      <FormFieldRow label="Name" html-for="household-create-name" wide>
-        <InputText id="household-create-name" v-model="createForm.name" placeholder="z. B. Gemeinsamer Haushalt" />
-      </FormFieldRow>
-      <FormFieldRow label="Währung" wide>
-        <!-- Issue #81: Währung fest auf EUR, nicht editierbar. Multi-Currency
-             ist Over-Engineering für die aktuelle Phase (hauptsächlich
-             deutschsprachige Familien). User sieht hier explizit, dass
-             das hart gesetzt ist, damit keine Verwirrung aufkommt. -->
-        <Tag :value="`${FIXED_CURRENCY} (fest)`" severity="info" />
-      </FormFieldRow>
-    </FormDialog>
+    <div class="household-page">
+      <HouseholdGeneralTab v-if="activeTab === 'allgemein'" />
+      <HouseholdMembersTab v-else-if="activeTab === 'mitglieder'" />
+      <HouseholdSettingsTab v-else-if="activeTab === 'einstellungen'" />
+      <HouseholdProfileTab v-else />
+    </div>
   </ListPageShell>
 </template>
 
-<style scoped>
-.overview-card {
+<!-- Nicht scoped: gemeinsame Karten der Reiter-Komponenten (vorher auf
+     /households/settings). -->
+<style>
+/* Mobil alle vier Reiter in einer Zeile (bei 343px Inhaltsbreite). */
+@media (max-width: 639px) {
+  .household-tabs .p-tab {
+    padding: 0.7rem 0.55rem;
+    font-size: 0.82rem;
+  }
+}
+
+.household-page .household-tab {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.household-page .settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
   padding: 1.25rem;
   border-radius: 24px;
   border: 1px solid var(--color-border-subtle);
@@ -194,99 +83,47 @@ watch(activeHouseholdId, async () => { await loadCurrentHousehold() })
   box-shadow: 0 18px 40px rgba(2, 6, 23, 0.22);
 }
 
-.overview-card__head {
+.household-page .settings-row {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.overview-card__head h2 {
-  margin: 0;
-  font-size: 1.35rem;
-  letter-spacing: -0.02em;
-}
-
-.overview-card__description {
-  margin: 0.3rem 0 0;
-  color: var(--color-text-muted);
-}
-
-.overview-card__strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.overview-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.9rem 1rem;
-  border-radius: 18px;
-  border: 1px solid var(--color-border-subtle);
+  align-items: center;
+  padding: 0.7rem 1rem;
+  border-radius: 14px;
   background: var(--color-bg-panel-soft);
-  text-decoration: none;
-  color: inherit;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  border: 1px solid var(--color-border-subtle);
 }
 
-.overview-tile:hover {
-  border-color: rgba(96, 165, 250, 0.4);
-  background: var(--color-bg-panel);
-}
-
-.overview-tile span {
+.household-page .settings-label {
   color: var(--color-text-muted);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.overview-tile strong {
-  font-size: 1.1rem;
+.household-page .settings-value {
+  color: var(--color-text-primary);
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-.overview-tile--accent {
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.16), var(--color-bg-panel-soft));
-}
-
-.loading-state {
-  display: grid;
-  place-items: center;
-  min-height: 260px;
-  text-align: center;
-}
-
-.loading-state__card {
-  max-width: 32rem;
-  padding: 1.2rem 1rem;
-}
-
-.empty-state-empty {
-  display: grid;
-  place-items: center;
-  min-height: 260px;
-  text-align: center;
-}
-
-.empty-card {
-  max-width: 32rem;
-  padding: 1.2rem 1rem;
-}
-
-.empty-card h2 {
+.household-page .settings-help-title {
   margin: 0;
-  font-size: 1.4rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
-.empty-card p {
-  margin: 0.65rem 0 1rem;
+.household-page .settings-help-text {
+  margin: 0;
+  font-size: 0.85rem;
   color: var(--color-text-muted);
+  line-height: 1.5;
 }
 
-@media (max-width: 639px) {
-  .overview-card__strip {
-    grid-template-columns: 1fr;
-  }
+.household-page .settings-help-text a {
+  color: var(--color-accent-primary-text);
+  font-weight: 600;
 }
 </style>

@@ -20,8 +20,8 @@ export const useHousehold = () => {
   const activeHousehold = useState<HouseholdInfo | null>('active-household', () => null)
   const loading = useState<boolean>('household-loading', () => false)
 
-  // ID des aktiven Haushalts als eigener Ref — Seiten wie households/members.vue
-  // und households/settings.vue destrukturieren `activeHouseholdId` direkt aus
+  // ID des aktiven Haushalts als eigener Ref — die Reiter der Haushalt-Seite
+  // (components/household/*Tab.vue) destrukturieren `activeHouseholdId` direkt aus
   // dem Composable (statt lokal `computed(() => activeHousehold.value?.id)` zu
   // bauen wie die uebrigen Seiten). Ohne diesen Export war der Wert dort
   // `undefined` und jeder Handler mit `if (!activeHouseholdId.value) return`
