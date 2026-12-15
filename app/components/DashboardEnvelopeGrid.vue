@@ -3,22 +3,23 @@
   Ausgaben. Jede Karte bezieht sich auf die eigene, aktuell laufende Periode
   des Umschlags (Woche/Monat/Quartal/Jahr), nicht auf den Kalendermonat.
 
-  2 Karten pro Reihe auf Mobile (Default), mehr auf breiteren Viewports.
+  #207 (Variante "B2"): Eine Karte zeigt genau Saldo, Trend und
+  Periodenstand. Oben Name und ein kleines ＋ (Ausgabe erfassen, Umschlag
+  vorbelegt, useQuickCapture), darunter der Saldo gross mit kleinem Verlauf,
+  dann ein flacher Balken mit "273 € von 400 € ausgegeben" (bei Sparzielen
+  "… gespart"). Ring, Rechenzeile und "kommen bis Monatsende" sind entfallen;
+  die Details stehen auf der Detailseite, die ein Klick auf die Karte oeffnet.
 
-  Aus der Karte heraus laesst sich direkt eine Ausgabe fuer GENAU diesen
-  Umschlag erfassen: globaler Erfassen-Dialog (useQuickCapture, issue #91) mit
-  vorausgewaehltem Umschlag.
+  ADR-0005: Die Farbe kommt aus der Bewertung nach Saldo (`severity`), rot
+  ist der Saldo nur, wenn er negativ ist.
 
-  ADR-0005: Die Karte rechnet vom Verfuegbaren zum Saldo, ihre Farbe kommt aus
-  der Bewertung nach Saldo — nicht aus dem Vergleich mit der Zuteilung.
-
-  Klick auf die Karte (oberhalb des "Erfassen"-Buttons) oeffnet die
-  Detailseite (Saldo + Verlauf sind dort die Hauptansicht).
+  2 Karten pro Reihe auf Mobile, mehr auf breiteren Viewports.
 -->
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { EnvelopeItem } from '~/types/envelope'
 
-defineProps<{
+const props = defineProps<{
   envelopes: EnvelopeItem[]
   formatMoney: (cents: number) => string
 }>()
@@ -28,6 +29,31 @@ const quickCapture = useQuickCapture()
 function captureExpense(envelopeId: string) {
   quickCapture.open('expense', { envelopeId })
 }
+
+type CardProgress = { percent: number | null; tone: 'ok' | 'warning' | 'over' | 'accent'; text: string }
+
+// Sparziel vor Periode: Wer ein Ziel hat, will wissen, wie weit er ist.
+function progressOf(envelope: EnvelopeItem): CardProgress | null {
+  const target = envelope.targetAmount ?? 0
+  if (envelope.group === 'SAVINGS' && target > 0) {
+    const saved = Math.max(0, envelope.balance.balance)
+    const percent = Math.round((saved / target) * 100)
+    return {
+      percent: Math.min(100, percent),
+      tone: percent >= 100 ? 'ok' : 'accent',
+      text: `${props.formatMoney(saved)} von ${props.formatMoney(target)} gespart`,
+    }
+  }
+  const period = envelope.currentPeriod
+  if (!period) return null
+  return {
+    percent: period.percentUsed ?? null,
+    tone: envelope.severity,
+    text: `${props.formatMoney(period.spent)} von ${props.formatMoney(period.available)} ausgegeben`,
+  }
+}
+
+const cards = computed(() => props.envelopes.map((envelope) => ({ envelope, progress: progressOf(envelope) })))
 </script>
 
 <template>
@@ -35,70 +61,35 @@ function captureExpense(envelopeId: string) {
     Noch keine laufenden Ausgaben — lege einen Umschlag an, um den aktuellen Stand zu sehen.
   </div>
   <div v-else class="grid">
-    <article v-for="envelope in envelopes" :key="envelope.id" class="card" :class="`card--${envelope.severity}`">
-      <NuxtLink :to="`/budgeting/envelopes/${envelope.id}`" class="card__main">
-        <div class="card__head">
-          <span class="card__name">{{ envelope.name }}</span>
-          <span v-if="envelope.currentPeriod" class="card__period">{{ formatEnvelopePeriodLabel(envelope.frequency, envelope.currentPeriod.start, envelope.currentPeriod.end) }}</span>
-        </div>
-        <div v-if="envelope.currentPeriod" class="card__body">
-          <!-- ADR-0005: Der Ring misst die Ausgaben am Verfuegbaren; im Minus ist er voll. -->
-          <EnvelopePeriodRing :percent="envelope.currentPeriod.percentUsed ?? 100" :severity="envelope.severity" :size="56" class="card__ring" />
-          <dl class="card__amounts">
-            <div class="card__amount-row">
-              <dt class="sr-only">Verfügbar</dt>
-              <span class="card__op" aria-hidden="true"></span>
-              <dd>{{ formatMoney(envelope.currentPeriod.available) }}</dd>
-            </div>
-            <div class="card__amount-row">
-              <dt class="sr-only">Ausgaben</dt>
-              <span class="card__op" aria-hidden="true">−</span>
-              <dd>{{ formatMoney(envelope.currentPeriod.spent) }}</dd>
-            </div>
-            <div class="card__amount-row card__amount-row--saldo" :class="{ 'is-negative': envelope.balance.balance < 0 }">
-              <dt class="sr-only">Saldo</dt>
-              <span class="card__op" aria-hidden="true">=</span>
-              <dd>{{ formatMoney(envelope.balance.balance) }}</dd>
-            </div>
-          </dl>
-        </div>
-        <div class="card__balance">
-          <span v-if="envelope.reserved > 0" class="card__balance-label">+{{ formatMoney(envelope.reserved) }} kommen bis Monatsende</span>
-          <!-- Trend der letzten 3 Monate ueber die volle Kartenbreite (#148);
-               Details mit Ereignissen auf der Detailseite. -->
-          <EnvelopeBalanceSparkline :values="envelope.balanceTrend" :width="160" :height="22" fluid />
-        </div>
-      </NuxtLink>
-      <button
-        type="button"
-        class="card__footer"
-        :aria-label="`Ausgabe für ${envelope.name} erfassen`"
-        @click="captureExpense(envelope.id)"
-      >
-        <i class="pi pi-plus" aria-hidden="true" />
-        <span>Erfassen</span>
-      </button>
+    <article v-for="{ envelope, progress } in cards" :key="envelope.id" class="card" :class="`card--${envelope.severity}`">
+      <div class="card__head">
+        <!-- Der Link spannt per ::after ueber die ganze Karte; das ＋ liegt darueber. -->
+        <NuxtLink :to="`/budgeting/envelopes/${envelope.id}`" class="card__name">{{ envelope.name }}</NuxtLink>
+        <button
+          type="button"
+          class="card__add"
+          :aria-label="`Ausgabe für ${envelope.name} erfassen`"
+          :title="`Ausgabe für ${envelope.name} erfassen`"
+          @click="captureExpense(envelope.id)"
+        >
+          <i class="pi pi-plus" aria-hidden="true" />
+        </button>
+      </div>
+      <div class="card__balance-row">
+        <span class="card__balance" :class="{ 'is-negative': envelope.balance.balance < 0 }">
+          <span class="sr-only">Saldo </span>{{ formatMoney(envelope.balance.balance) }}
+        </span>
+        <EnvelopeBalanceSparkline :values="envelope.balanceTrend" :width="56" :height="22" class="card__trend" />
+      </div>
+      <div v-if="progress" class="card__progress">
+        <ListProgressBar :percent="progress.percent" :tone="progress.tone" />
+        <span class="card__progress-text">{{ progress.text }}</span>
+      </div>
     </article>
   </div>
 </template>
 
 <style scoped>
-.card__balance {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.35rem;
-  margin-top: 0.4rem;
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-.card__balance-label {
-  /* Rechtsbuendig wie die Betragsspalte darueber (#148). */
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
 .empty {
   color: var(--color-text-muted);
   font-size: 0.9rem;
@@ -124,156 +115,144 @@ function captureExpense(envelopeId: string) {
 }
 
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  gap: 0.45rem;
   min-width: 0;
-  padding: 0.7rem 0.65rem 0;
+  padding: 0.65rem 0.7rem 0.7rem;
   background: var(--color-bg-panel-soft);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  transition: border-color 0.15s ease;
 }
 
-/* Klick-Flaeche der Karte (Kopf + Ring/Zahlen) — verlinkt auf die
-   Buchungsliste, gefiltert nach Budget + exakter Perioden-Spanne. Der
-   "Erfassen"-Button bleibt bewusst AUSSERHALB dieses Links (eigener
-   Klick-Handler direkt darunter). */
-.card__main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding-bottom: 0.7rem;
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius-md);
+.card:hover {
+  border-color: var(--color-border-strong);
 }
 
-.card__main:hover .card__name {
-  color: var(--color-accent-primary-text, #93c5fd);
-}
-
-.card__main:focus-visible {
+.card:focus-within {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 2px;
 }
 
 .card--warning {
-  border-color: rgba(245, 158, 11, 0.3);
+  border-color: color-mix(in srgb, var(--color-accent-warning) 30%, transparent);
 }
 
 .card--over {
-  border-color: rgba(239, 68, 68, 0.32);
+  border-color: color-mix(in srgb, var(--color-accent-danger) 32%, transparent);
 }
 
 .card__head {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem;
   min-width: 0;
-  text-align: left;
 }
 
 .card__name {
+  min-width: 0;
   font-weight: 600;
   font-size: 0.85rem;
+  line-height: 1.25;
   color: var(--color-text-primary);
+  text-decoration: none;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.25;
+  outline: none;
 }
 
-.card__period {
-  font-size: 0.68rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
+/* Ganze Karte klickbar, ohne den ＋-Button in den Link zu schachteln. */
+.card__name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
 
-.card__body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-width: 0;
+.card:hover .card__name {
+  color: var(--color-accent-primary-text);
 }
 
-.card__ring {
+.card__add {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
-}
-
-.card__amounts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.18rem;
-  min-width: 0;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.card__amount-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.15rem;
-  line-height: 1.2;
-}
-
-.card__op {
-  flex-shrink: 0;
-  width: 0.65rem;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-align: center;
-}
-
-.card__amount-row dd {
-  flex: 1 1 auto;
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 0.74rem;
-  font-weight: 600;
-  text-align: right;
-}
-
-.card__amount-row--saldo .card__op,
-.card__amount-row--saldo dd {
-  color: var(--color-accent-success-text);
-}
-
-.card__amount-row--saldo.is-negative .card__op,
-.card__amount-row--saldo.is-negative dd {
-  color: var(--color-accent-danger-text);
-}
-
-.card__footer {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  margin: 0 -0.65rem;
-  padding: 0.45rem 0.5rem;
-  border: 0;
-  border-top: 1px solid var(--color-border-subtle);
-  background: transparent;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -0.2rem -0.25rem 0 0;
+  padding: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: var(--color-bg-panel);
   color: var(--color-accent-success-text);
-  font: inherit;
-  font-size: 0.76rem;
-  font-weight: 600;
   cursor: pointer;
 }
 
-.card__footer:hover {
+/* Groessere Trefferflaeche als das sichtbare Icon (Touch). */
+.card__add::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+.card__add:hover {
   background: var(--color-accent-success-soft);
 }
 
-.card__footer:focus-visible {
+.card__add:focus-visible {
   outline: 2px solid var(--color-border-focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
-.card__footer .pi {
+.card__add .pi {
   font-size: 0.7rem;
+}
+
+.card__balance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.card__balance {
+  min-width: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card__balance.is-negative {
+  color: var(--color-accent-danger-text);
+}
+
+.card__trend {
+  flex-shrink: 0;
+}
+
+.card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.card__progress-text {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 </style>

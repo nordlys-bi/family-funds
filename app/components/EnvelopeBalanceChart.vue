@@ -1,7 +1,7 @@
 <!--
   EnvelopeBalanceChart — Stufenlinie des Budgetsaldos (ADR-0004).
 
-  Handgeschriebenes SVG wie EnvelopePeriodRing.vue, keine Chart-Library. Die
+  Handgeschriebenes SVG, keine Chart-Library. Die
   Geometrie kommt aus `~/utils/balance-chart` (getestet), hier wird nur
   gezeichnet. Breite folgt dem Container (ResizeObserver) statt eines
   verzerrten viewBox, damit Schrift und Marker auch auf Handybreite
