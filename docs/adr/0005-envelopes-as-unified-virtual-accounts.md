@@ -137,8 +137,11 @@ Umschläge mit Sparziel zeigen zusätzlich den Fortschritt `saldo ÷ targetAmoun
 Das genaue Wording ist offen; die Struktur folgt den Gruppen:
 
 - Ein Navigationspunkt für Umschläge, darin eine Ansicht je Gruppe mit der Darstellung aus der Gruppen-Tabelle.
-- Die Fixkosten-Ansicht übernimmt die Ausgaben-Seite von "Wiederkehrend": Pläne anlegen und bearbeiten, Fälligkeiten, "als bezahlt markieren" (erzeugt die Ausgabe) und den Umschlag-Saldo an einem Ort. Einnahmen-Pläne bekommen einen eigenen Platz (naheliegend: bei "Zu verteilen").
-- Dashboard: "Zu verteilen" als eigene Kachel; "ohne Budgetzuordnung" entfällt zugunsten dieser Kachel.
+- Pläne haben einen eigenen Navigationspunkt **"Planung"**: Fixkosten- und Einnahmen-Pläne zusammen, standardmäßig als Monatsansicht (was ist in diesem Monat fällig, was ist bezahlt bzw. erhalten), umschaltbar auf "Alle Pläne" zum Verwalten. Dort wird abgehakt: sofort mit dem Konto des Plans oder über einen vorbelegten Dialog. Die Umschlag-Detailseite zeigt die Pläne ihres Umschlags mit Abhaken und "Plan hinzufügen"; die Umschlagliste zeigt nur Umschläge, bei Plan-Umschlägen mit einem Hinweis auf die Anzahl offener Pläne.
+
+  *Geändert am 15.12.2026:* Ursprünglich übernahm die Fixkosten-Ansicht der Umschläge die Pläne ("Pläne, Fälligkeiten, als bezahlt markieren und den Umschlag-Saldo an einem Ort"), Einnahmen-Pläne lagen bei den Einnahmen. In der Praxis standen so zwei Listen mit verschiedener Logik (Salden; Fälligkeiten und Abhaken) übereinander, die Zuordnung Plan → Umschlag war nur am Namen zu erkennen, die Umschlag-Detailseite zeigte ihre Pläne gar nicht, und Fixkosten- und Einnahmen-Pläne lagen an zwei Orten. Die Planung beantwortet "Was muss diesen Monat raus oder rein?", die Umschlag-Detailseite "Woraus setzt sich meine Zuteilung zusammen?"; das sind zwei Fragen und damit zwei Orte. Am Modell ändert sich nichts: Pläne bleiben Zuteilungsquelle, "als bezahlt markieren" erzeugt weiter die Ausgabe.
+- Dashboard: "Zu verteilen" als eigene Kachel; "ohne Budgetzuordnung" entfällt zugunsten dieser Kachel. Die Umschlag-Seite zeigt "Zu verteilen" zusätzlich oben über den Gruppen.
+- Umschlag-Auswahlfelder stehen bei Ausgaben, Plänen und Umbuchungen nicht auf "Zu verteilen", sondern auf dem Umschlag, aus dem heraus erfasst wird, sonst leer (Pflichtfeld). "Zu verteilen" bleibt wählbar, aber nur bewusst; bei Einnahmen bleibt es Standard. Sonst landen übersehene Felder unbemerkt im freien Geld.
 
 ## Migration
 
