@@ -115,13 +115,16 @@ function onTap(event: Event) {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.6rem;
-  min-height: var(--touch-target-min);
-  padding: 0.4rem 0.5rem;
+  padding: 0.15rem 0.5rem;
   border-radius: var(--radius-md);
   transition: background 0.15s ease;
 }
 
+/* Mobil wird die ganze Zeile angetippt: dort volle Touch-Hoehe. Am Desktop
+   kompakt, die Icon-Buttons sind die Ziele. */
 .event-row.is-tappable {
+  min-height: var(--touch-target-min);
+  padding-block: 0.35rem;
   cursor: pointer;
 }
 
@@ -186,5 +189,15 @@ function onTap(event: Event) {
 .event-row__actions {
   display: inline-flex;
   gap: 0.1rem;
+}
+
+/* Nur am Desktop sichtbar (mobil Tippen/Wischen): kompakter als das globale
+   Touch-Minimum, damit die Zeilen niedrig bleiben. */
+.event-row__actions :deep(.p-button) {
+  width: 1.9rem;
+  height: 1.9rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
 }
 </style>

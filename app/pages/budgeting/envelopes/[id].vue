@@ -1381,10 +1381,6 @@ async function deleteBooking(entry: EnvelopeHistoryEntry) {
   min-width: 0;
 }
 
-/* Eine Spalte, aber nicht beliebig breit: Zeilen bleiben lesbar. */
-.detail-layout {
-  max-width: 56rem;
-}
 
 .panel {
   display: flex;
