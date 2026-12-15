@@ -128,7 +128,7 @@ watch(
 // Per Step: persistiere + navigiere zur passenden Seite (falls zutreffend).
 const stepNavTargets: Record<string, string | null> = {
   household: null,
-  invite: '/households/members',
+  invite: '/households?tab=mitglieder',
   budget: '/budgeting/envelopes',
   transaction: '/transactions/expenses',
 }
@@ -182,11 +182,13 @@ onBeforeUnmount(() => {
            <MobileBottomNav />. Alltags-Module oben in der Reihenfolge, in der
            sie tatsaechlich genutzt werden; Haushalts-Setup als entwertete
            "Verwaltung"-Gruppe unten. Keine <NavSection>-Verschachtelung mehr —
-           bei sechs flachen Items bringt die Ebene keinen Gewinn. -->
+           bei sechs flachen Items bringt die Ebene keinen Gewinn.
+           #206: Uebersicht, Buchungen, Umschlaege, Planung, Konten; unter
+           Verwaltung nur "Haushalt". -->
       <nav class="sidebar-nav">
         <NuxtLink to="/" class="nav-item" active-class="nav-item-active">
           <i class="pi pi-chart-bar nav-icon"></i>
-          <span>Dashboard</span>
+          <span>Übersicht</span>
         </NuxtLink>
         <!-- Issue #101: Ausgaben und Einnahmen sind EIN Bereich "Buchungen"
              (Segment-Control auf den Seiten). Aktiv-Zustand manuell, weil
@@ -218,26 +220,25 @@ onBeforeUnmount(() => {
           <span>Planung</span>
         </NuxtLink>
 
-        <div class="nav-divider" role="separator"></div>
-        <div class="nav-section-title">Verwaltung</div>
-
-        <!-- exact-active-class statt active-class: sonst leuchtet "Haushalt"
-             auch auf /households/members und /households/settings mit. -->
-        <NuxtLink to="/households" class="nav-item nav-item--muted" exact-active-class="nav-item-active">
-          <i class="pi pi-users nav-icon"></i>
-          <span>Haushalt</span>
-        </NuxtLink>
-        <NuxtLink to="/households/members" class="nav-item nav-item--muted" active-class="nav-item-active">
-          <i class="pi pi-user-plus nav-icon"></i>
-          <span>Mitglieder</span>
-        </NuxtLink>
-        <NuxtLink to="/households/accounts" class="nav-item nav-item--muted" active-class="nav-item-active">
+        <!-- #206: Konten sind die zweite Haelfte des Geldmodells (ADR-0006),
+             darum vorn statt unter "Verwaltung". Aktiv auch auf /:id. -->
+        <NuxtLink
+          to="/households/accounts"
+          class="nav-item"
+          :class="{ 'nav-item-active': route.path.startsWith('/households/accounts') }"
+          :aria-current="route.path === '/households/accounts' ? 'page' : undefined"
+        >
           <i class="pi pi-credit-card nav-icon"></i>
           <span>Konten</span>
         </NuxtLink>
-        <NuxtLink to="/households/settings" class="nav-item nav-item--muted" active-class="nav-item-active">
-          <i class="pi pi-cog nav-icon"></i>
-          <span>Einstellungen</span>
+
+        <div class="nav-divider" role="separator"></div>
+        <div class="nav-section-title">Verwaltung</div>
+
+        <!-- #206: ein Eintrag fuer den ganzen Haushalt (Reiter auf der Seite). -->
+        <NuxtLink to="/households" class="nav-item nav-item--muted" exact-active-class="nav-item-active">
+          <i class="pi pi-users nav-icon"></i>
+          <span>Haushalt</span>
         </NuxtLink>
       </nav>
 

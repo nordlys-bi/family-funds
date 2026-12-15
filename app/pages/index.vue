@@ -157,7 +157,7 @@ watch(quickCapture.savedTick, loadDashboard)
          und die Begrueßung ("Hallo, Jan") plus der Erklaersatz kosteten ~300px
          toten Raum ueber dem ersten handlungsrelevanten Element. Die <h1>
          bleibt fuer Screenreader / Dokumentstruktur erhalten. -->
-    <h1 class="sr-only">Dashboard — finanzieller Überblick für {{ monthLabel }}</h1>
+    <h1 class="sr-only">Übersicht – finanzieller Überblick für {{ monthLabel }}</h1>
 
     <EmptyState
       v-if="!activeHousehold"

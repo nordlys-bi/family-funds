@@ -1,15 +1,11 @@
 <!--
   MobileBottomNav — primäre Navigation auf Mobile und Tablet (< 1024px).
 
-  Vier primäre Items (Dashboard, Buchungen, Budgets, Mehr) — Sparziele
-  ist im "Mehr"-Bottom-Sheet, an erster Stelle der sekundären Items
-  (Haushalte, Mitglieder, Einstellungen,
-  Abmelden). Active-State wird route-basiert über
-  `route.path.startsWith` ermittelt — primäre Items können ein eigenes
-  `matchPrefix` haben, falls die exakte Route zu eng ist (z. B.
-  /transactions soll auch fuer /transactions/expenses active sein).
-  "Umschläge" gilt auch fuer die Detailseiten; alles andere unter /budgeting
-  leuchtet als "Mehr" (siehe #136).
+  Fünf Slots (#206): Übersicht, Umschläge, Planung, Konten, Mehr. Unter
+  "Mehr": Buchungen, Haushalt, Abmelden. Neue Buchungen laufen über
+  "Erfassen" im Kopf, darum stehen die Buchungen im Sheet. Active-State wird
+  route-basiert ermittelt; primäre Items können ein eigenes `matchPrefix`
+  haben (z. B. "Umschläge" auch auf den Detailseiten).
 
   Verwendet das Design-System:
   - PrimeIcons via <i class="pi ..."> + Label
@@ -27,11 +23,10 @@
   wandert aus dem Sheet-Footer in die Liste als destructive Item —
   einheitliche Optik mit den anderen sekundären Aktionen.
 
-  Issue #136: Fünf Spalten waren auf Mobildisplays mit abgerundeten
-  Ecken zu breit ("Dashboard"/"Mehr" wurden vom Display-Radius
-  angeschnitten). Sparziele wandert deshalb ins "Mehr"-Sheet (an
-  Position 1, häufigstes Sekundär-Ziel) — die Leiste hat jetzt 4 statt
-  5 Spalten.
+  Issue #136: Bei fünf Spalten sassen die äußeren Labels in den
+  abgerundeten Display-Ecken. Dagegen hilft der seitliche Innenabstand
+  (padding-inline, mind. 12px), nicht weniger Spalten: Bei 375px bleiben
+  ~70px je Spalte. Unter 360px werden die Labels kleiner.
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
@@ -42,11 +37,10 @@ const router = useRouter()
 const { logout } = useAppAuth()
 
 // === Primäre Items ====================================================
-// 4 Slots (3 Items + Mehr). "Umschläge" markiert auch die Detailseiten;
-// "Buchungen" steht im Mehr-Sheet und markiert dort den ganzen
-// /transactions/-Bereich. Wer eine "Buchung
-// anlegen" will, nutzt den "Erfassen"-Button im Header (auf allen
-// Viewport-Groessen sichtbar, siehe app/layouts/default.vue).
+// 5 Slots (4 Items + Mehr). "Umschläge" und "Konten" markieren auch ihre
+// Detailseiten; "Buchungen" steht im Mehr-Sheet und markiert dort den ganzen
+// /transactions/-Bereich. Wer eine Buchung anlegen will, nutzt den
+// "Erfassen"-Button im Header (siehe app/layouts/default.vue).
 type NavItem = {
   key: string
   label: string
@@ -58,9 +52,10 @@ type NavItem = {
 }
 
 const primaryItems: NavItem[] = [
-  { key: 'dashboard', label: 'Dashboard', icon: 'pi pi-home', to: '/' },
+  { key: 'dashboard', label: 'Übersicht', icon: 'pi pi-home', to: '/' },
   { key: 'envelopes', label: 'Umschläge', icon: 'pi pi-wallet', to: '/budgeting/envelopes', matchPrefix: '/budgeting/envelopes' },
   { key: 'plans', label: 'Planung', icon: 'pi pi-calendar', to: '/budgeting/plans' },
+  { key: 'accounts', label: 'Konten', icon: 'pi pi-credit-card', to: '/households/accounts' },
 ]
 
 // === Sekundäre Items (Mehr-Bottom-Sheet) ==============================
@@ -85,15 +80,9 @@ const navigateAndClose = (to: string) => {
   router.push(to)
 }
 
-// Buchungen ruecken fuer "Planung" ins Mehr-Sheet (#201, Navigation laut #206):
-// mehr als vier Spalten passen nicht in die Leiste (#136). Neue Buchungen
-// laufen ohnehin ueber "Erfassen" im Kopf.
 const secondaryItems: SecondaryItem[] = [
   { key: 'transactions', label: 'Buchungen', icon: 'pi pi-list', to: '/transactions/expenses', matchPrefix: '/transactions' },
-  { key: 'households', label: 'Haushalte', icon: 'pi pi-users', to: '/households' },
-  { key: 'members', label: 'Mitglieder', icon: 'pi pi-user-plus', to: '/households/members' },
-  { key: 'accounts', label: 'Konten', icon: 'pi pi-credit-card', to: '/households/accounts' },
-  { key: 'settings', label: 'Einstellungen', icon: 'pi pi-cog', to: '/households/settings' },
+  { key: 'household', label: 'Haushalt', icon: 'pi pi-users', to: '/households' },
   { key: 'logout', label: 'Abmelden', icon: 'pi pi-power-off', onClick: handleLogout, destructive: true },
 ]
 
@@ -189,7 +178,7 @@ const isMoreActive = computed(() => {
     bottom: 0;
     z-index: 100;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     background: var(--color-bg-panel);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--color-border-default);
@@ -220,6 +209,21 @@ const isMoreActive = computed(() => {
   /* Touch-Target: mindestens 44pt */
   min-width: 44px;
   transition: color 0.15s;
+}
+
+/* Lange Labels ("Übersicht", "Umschläge") nie umbrechen; sehr schmal kürzen. */
+.mobile-bottom-nav__item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .mobile-bottom-nav__item {
+    padding-inline: 2px;
+    font-size: 0.62rem;
+  }
 }
 
 .mobile-bottom-nav__item i {

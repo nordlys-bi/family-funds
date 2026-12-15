@@ -14,8 +14,7 @@
  * Bindungen zusammenhaengen; der Gruppenkopf zeigt ihre Deckung
  * (`account-coverage.ts`).
  *
- * Dazu "Mein Standardkonto" (issue #190): jedes Mitglied, nicht nur der Owner,
- * stellt hier ein, was bei Umschlaegen ohne Kontobindung vorausgewaehlt ist.
+ * "Mein Standardkonto" (issue #190) steht seit #206 unter Haushalt → Mein Profil.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import {
@@ -54,10 +53,8 @@ const typeOptions = ACCOUNT_TYPES.map(({ value, label }) => ({ value, label }))
 
 const accounts = ref<Account[]>([])
 const ledgerSince = ref<string | null>(null)
-const defaultAccountId = ref<string | null>(null)
 const envelopes = ref<EnvelopeItem[]>([])
 const unassigned = ref<UnassignedOverview | null>(null)
-const defaultSaving = ref(false)
 const loading = ref(false)
 const message = ref<{ severity: 'success' | 'warn' | 'error'; text: string } | null>(null)
 
@@ -73,13 +70,12 @@ const load = async () => {
   loading.value = true
   try {
     const [data, overview] = await Promise.all([
-      $fetch<{ accounts: Account[]; ledgerSince: string; defaultAccountId: string | null }>(`/api/households/${activeHouseholdId.value}/accounts`),
+      $fetch<{ accounts: Account[]; ledgerSince: string }>(`/api/households/${activeHouseholdId.value}/accounts`),
       // Fuer die Deckung; schlaegt das fehl, fehlt nur dieser Block.
       $fetch<{ envelopes: EnvelopeItem[]; unassigned: UnassignedOverview }>(`/api/households/${activeHouseholdId.value}/envelopes`).catch(() => null),
     ])
     accounts.value = data.accounts
     ledgerSince.value = data.ledgerSince
-    defaultAccountId.value = data.defaultAccountId
     envelopes.value = overview?.envelopes ?? []
     unassigned.value = overview?.unassigned ?? null
   } catch (error: any) {
@@ -141,31 +137,6 @@ const accountsOutsideSheets = computed(() => {
 const overdueIds = computed(() =>
   status.value.findings.flatMap((finding) => (finding.kind === 'reconcile' ? [finding.accountId] : [])),
 )
-
-// === Mein Standardkonto =====================================================
-
-const defaultOptions = computed(() => [
-  { label: 'Keins', value: null as string | null },
-  ...accounts.value
-    .filter((account) => !account.closedAt || account.id === defaultAccountId.value)
-    .map((account) => ({ label: account.name, value: account.id as string | null })),
-])
-
-async function saveDefault(accountId: string | null) {
-  if (!activeHouseholdId.value) return
-  const previous = defaultAccountId.value
-  defaultAccountId.value = accountId
-  defaultSaving.value = true
-  try {
-    await $fetch(`/api/households/${activeHouseholdId.value}/accounts/default`, { method: 'PATCH', body: { accountId } })
-    message.value = { severity: 'success', text: 'Standardkonto gespeichert.' }
-  } catch (error: any) {
-    defaultAccountId.value = previous
-    message.value = { severity: 'error', text: 'Standardkonto konnte nicht gespeichert werden: ' + accountErrorText(error) }
-  } finally {
-    defaultSaving.value = false
-  }
-}
 
 // === Einfuehrung ============================================================
 
@@ -368,26 +339,6 @@ watch(quickCapture.savedTick, load)
       </ListPanel>
     </template>
 
-    <ListPanel v-if="!loading && accounts.length" title="Mein Standardkonto" compact>
-      <div class="default-account">
-        <Select
-          input-id="default-account"
-          :model-value="defaultAccountId"
-          :options="defaultOptions"
-          option-label="label"
-          option-value="value"
-          :loading="defaultSaving"
-          placeholder="Keins"
-          aria-label="Mein Standardkonto"
-          class="default-account__select"
-          @update:model-value="saveDefault"
-        />
-        <small class="default-account__hint">
-          Bei der Erfassung vorausgewählt, wenn der Umschlag an kein Konto gebunden ist. Gilt nur für dich.
-        </small>
-      </div>
-    </ListPanel>
-
     <FormDialog
       v-model:visible="introOpen"
       header="Konten einführen"
@@ -547,22 +498,6 @@ watch(quickCapture.savedTick, load)
 .plain-accounts__amount {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.default-account {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-}
-
-.default-account__select {
-  max-width: 20rem;
-}
-
-.default-account__hint {
-  color: var(--color-text-muted);
-  font-size: 0.8rem;
 }
 
 .account-link {

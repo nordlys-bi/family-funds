@@ -2,7 +2,7 @@
  * useAskConfirm — Promise-basierter Confirm-Dialog (issue #51).
  *
  * Bisher hatte jede Page ihren eigenen pendingConfirm-Ref +
- * askConfirm-Funktion (siehe z.B. `app/pages/households/members.vue`
+ * askConfirm-Funktion (siehe z.B. `app/components/household/MembersTab.vue`
  * Zeile 65-100). Das war Copy-Paste. Mit diesem Composable gibt es
  * EINE globale Instanz des Sheets (gerendert von
  * <ConfirmSheetRoot /> in `app/app.vue`), und jede Page kann mit
