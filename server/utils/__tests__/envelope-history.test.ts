@@ -14,7 +14,7 @@ const other: BalanceEnvelope = { id: 'other', balanceSince: day(2026, 8, 1), clo
 const inputs = {
   expenses: [
     { id: 'x1', envelopeId: 'weekly', amount: 1180, date: day(2026, 8, 30), description: 'Aral' },
-    { id: 'x2', envelopeId: 'monthly', amount: 6683, date: day(2026, 9, 4), description: 'Jet' },
+    { id: 'x2', envelopeId: 'monthly', amount: 6683, date: day(2026, 9, 4), description: 'Jet', accountId: 'giro' },
   ],
   incomes: [{ id: 'i1', envelopeId: 'monthly', amount: 500, date: day(2026, 9, 5), description: 'Pfand' }],
   transfers: [
@@ -94,6 +94,9 @@ describe('listEnvelopeHistoryEntries', () => {
     ])
     expect(entries[0]).toMatchObject({ counterpartId: 'other', text: 'Puffer' })
     expect(entries.find((entry) => entry.type === 'carryover')).toMatchObject({ counterpartId: 'weekly' })
+    // #204: Konto fuer das Inline-Bearbeiten, null ohne Konto.
+    expect(entries.find((entry) => entry.id === 'x2')).toMatchObject({ accountId: 'giro' })
+    expect(entries.find((entry) => entry.id === 'i1')).toMatchObject({ accountId: null })
   })
 
   it('carries the period of an allocation', () => {

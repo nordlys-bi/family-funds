@@ -71,11 +71,11 @@ export default defineEventHandler(async (event) => {
   const [expenses, incomes, transfers] = await Promise.all([
     prisma.expenseTransaction.findMany({
       where: { householdId, envelopeId: { in: chainIds }, deletedAt: null },
-      select: { id: true, envelopeId: true, amount: true, date: true, description: true },
+      select: { id: true, envelopeId: true, amount: true, date: true, description: true, accountId: true },
     }),
     prisma.incomeTransaction.findMany({
       where: { householdId, envelopeId: { in: chainIds }, deletedAt: null },
-      select: { id: true, envelopeId: true, amount: true, date: true, description: true },
+      select: { id: true, envelopeId: true, amount: true, date: true, description: true, accountId: true },
     }),
     prisma.envelopeTransfer.findMany({
       where: { householdId, OR: [{ fromEnvelopeId: { in: chainIds } }, { toEnvelopeId: { in: chainIds } }] },
