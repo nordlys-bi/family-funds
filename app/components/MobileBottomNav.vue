@@ -42,9 +42,9 @@ const router = useRouter()
 const { logout } = useAppAuth()
 
 // === Primäre Items ====================================================
-// 4 Slots (3 Items + Mehr). "Buchungen" linkt auf /transactions/expenses
-// als Default-Ziel, markiert aber den ganzen /transactions/-Bereich als
-// active. "Umschläge" markiert auch die Detailseiten. Wer eine "Buchung
+// 4 Slots (3 Items + Mehr). "Umschläge" markiert auch die Detailseiten;
+// "Buchungen" steht im Mehr-Sheet und markiert dort den ganzen
+// /transactions/-Bereich. Wer eine "Buchung
 // anlegen" will, nutzt den "Erfassen"-Button im Header (auf allen
 // Viewport-Groessen sichtbar, siehe app/layouts/default.vue).
 type NavItem = {
@@ -59,13 +59,6 @@ type NavItem = {
 
 const primaryItems: NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'pi pi-home', to: '/' },
-  {
-    key: 'transactions',
-    label: 'Buchungen',
-    icon: 'pi pi-list',
-    to: '/transactions/expenses',
-    matchPrefix: '/transactions',
-  },
   { key: 'envelopes', label: 'Umschläge', icon: 'pi pi-wallet', to: '/budgeting/envelopes', matchPrefix: '/budgeting/envelopes' },
   { key: 'plans', label: 'Planung', icon: 'pi pi-calendar', to: '/budgeting/plans' },
 ]
@@ -77,6 +70,8 @@ type SecondaryItem = {
   icon: string
   to?: string
   onClick?: () => void | Promise<void>
+  /** Prefix fuer den active-State von "Mehr" (default = `to`). */
+  matchPrefix?: string
   /** Visuell als destruktive Aktion kennzeichnen (z. B. Logout). */
   destructive?: boolean
 }
@@ -90,7 +85,11 @@ const navigateAndClose = (to: string) => {
   router.push(to)
 }
 
+// Buchungen ruecken fuer "Planung" ins Mehr-Sheet (#201, Navigation laut #206):
+// mehr als vier Spalten passen nicht in die Leiste (#136). Neue Buchungen
+// laufen ohnehin ueber "Erfassen" im Kopf.
 const secondaryItems: SecondaryItem[] = [
+  { key: 'transactions', label: 'Buchungen', icon: 'pi pi-list', to: '/transactions/expenses', matchPrefix: '/transactions' },
   { key: 'households', label: 'Haushalte', icon: 'pi pi-users', to: '/households' },
   { key: 'members', label: 'Mitglieder', icon: 'pi pi-user-plus', to: '/households/members' },
   { key: 'accounts', label: 'Konten', icon: 'pi pi-credit-card', to: '/households/accounts' },
@@ -119,7 +118,10 @@ const activeKey = computed(() => {
 // secondary-Pfad matched UND kein primary-Item active ist.
 const isMoreActive = computed(() => {
   if (activeKey.value) return false
-  return secondaryItems.some((item) => item.to && route.path.startsWith(item.to))
+  return secondaryItems.some((item) => {
+    const prefix = item.matchPrefix ?? item.to
+    return prefix !== undefined && route.path.startsWith(prefix)
+  })
 })
 </script>
 
