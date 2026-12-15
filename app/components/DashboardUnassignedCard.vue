@@ -6,12 +6,19 @@
   noch verteilen?". Ein Klick oeffnet direkt die Umbuchung.
 -->
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue'
+import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
+
+const props = defineProps<{
   unassigned: { balance: number; reserved: number; free: number }
   formatMoney: (cents: number) => string
 }>()
 
-import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
+// #207: Der Screenreader liest den Betrag mit, nicht nur die Aktion.
+const ariaLabel = computed(() => {
+  const reserved = props.unassigned.reserved > 0 ? `, ${props.formatMoney(props.unassigned.reserved)} vorgemerkt bis Monatsende` : ''
+  return `Zu verteilen: ${props.formatMoney(props.unassigned.free)} frei${reserved}. Umbuchen`
+})
 
 const quickCapture = useQuickCapture()
 // Von der "Zu verteilen"-Karte: Von = Zu verteilen, Nach leer (#203).
@@ -19,7 +26,7 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
 </script>
 
 <template>
-  <button type="button" class="unassigned" aria-label="Geld aus „Zu verteilen“ umbuchen" @click="openTransfer">
+  <button type="button" class="unassigned" :aria-label="ariaLabel" @click="openTransfer">
     <div class="unassigned__head">
       <span class="unassigned__label">Zu verteilen</span>
       <i class="pi pi-arrow-right unassigned__chevron" aria-hidden="true" />
@@ -44,8 +51,8 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
   cursor: pointer;
   padding: 1rem 1.2rem;
   margin-bottom: 1.25rem;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(16, 185, 129, 0.10));
-  border: 1px solid rgba(96, 165, 250, 0.22);
+  background: linear-gradient(135deg, var(--color-accent-primary-soft), var(--color-accent-success-soft));
+  border: 1px solid color-mix(in srgb, var(--color-accent-primary) 24%, transparent);
   border-radius: 16px;
   text-decoration: none;
   color: inherit;
@@ -53,8 +60,12 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
 }
 
 .unassigned:hover {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.20), rgba(16, 185, 129, 0.14));
-  border-color: rgba(96, 165, 250, 0.34);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-accent-primary) 22%, transparent),
+    color-mix(in srgb, var(--color-accent-success) 16%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--color-accent-primary) 36%, transparent);
   transform: translateY(-1px);
 }
 
@@ -70,12 +81,12 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--color-text-muted, #94a3b8);
+  color: var(--color-text-muted);
 }
 
 .unassigned__chevron {
   font-size: 0.85rem;
-  color: var(--color-text-muted, #94a3b8);
+  color: var(--color-text-muted);
   opacity: 0.7;
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
@@ -89,7 +100,7 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
   font-size: 1.65rem;
   font-weight: 800;
   letter-spacing: -0.01em;
-  color: var(--color-text-primary, #f1f5f9);
+  color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
@@ -100,7 +111,7 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
   flex-wrap: wrap;
   gap: 0.4rem 0.7rem;
   font-size: 0.8rem;
-  color: var(--color-text-secondary, #cbd5e1);
+  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -112,11 +123,11 @@ const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASS
 
 .unassigned__part-icon {
   font-size: 0.78rem;
-  color: var(--color-accent-primary-text, #93c5fd);
+  color: var(--color-accent-primary-text);
 }
 
 .unassigned__sep {
-  color: var(--color-text-muted, #94a3b8);
+  color: var(--color-text-muted);
 }
 
 @media (max-width: 640px) {

@@ -5,7 +5,7 @@
  * Reine Funktionen, damit die Rechnerei ohne DOM testbar ist — die
  * Komponenten zeichnen nur noch. Bewusst keine Chart-Library: zwei kleine
  * Stufenlinien rechtfertigen keine zusaetzliche Abhaengigkeit (gleiche
- * Linie wie EnvelopePeriodRing.vue).
+ * Linie wie die anderen handgeschriebenen SVGs).
  */
 
 export type BalancePoint = { date: string; balance: number }

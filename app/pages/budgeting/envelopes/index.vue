@@ -15,11 +15,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Notice } from '~/types/planning'
-import type { EnvelopeItem } from '~/types/envelope'
+import type { EnvelopeItem, UnassignedOverview } from '~/types/envelope'
 import { isFirstRun } from '~/utils/household-age'
 import { envelopePlanHint, type PlanMonthItem } from '~/utils/plan-month'
 import { MOBILE_LIST_QUERY } from '~/composables/useListSwipe'
-import { ENVELOPE_GROUPS, isEnvelopeGroup, type EnvelopeGroup } from '~/utils/envelope-options'
+import { ENVELOPE_GROUPS, UNASSIGNED_ENVELOPE, isEnvelopeGroup, type EnvelopeGroup } from '~/utils/envelope-options'
 
 definePageMeta({ layout: 'default' })
 
@@ -65,6 +65,12 @@ const openEnvelopes = computed(() => groupEnvelopes.value.filter((envelope) => !
 // Ziel weiter, sie sind nur noch Historie.
 const closedEnvelopes = computed(() => groupEnvelopes.value.filter(isClosedNow))
 
+// #207: "Zu verteilen" steht auch hier, weil man von hier aus verteilt.
+const unassigned = ref<UnassignedOverview | null>(null)
+function openDistribute() {
+  quickCapture.open('transfer', { fromEnvelopeId: UNASSIGNED_ENVELOPE })
+}
+
 const totalBalance = computed(() =>
   openEnvelopes.value.reduce((sum, envelope) => sum + envelope.balance.balance, 0),
 )
@@ -85,10 +91,11 @@ async function loadEnvelopes() {
   try {
     // Plaene nur fuer den kurzen Hinweis je Zeile (#202); scheitert das, fehlt nur der Hinweis.
     const [data, planData] = await Promise.all([
-      $fetch<{ envelopes: EnvelopeItem[] }>(`/api/households/${householdId.value}/envelopes`),
+      $fetch<{ envelopes: EnvelopeItem[]; unassigned: UnassignedOverview }>(`/api/households/${householdId.value}/envelopes`),
       $fetch<{ plans: PlanMonthItem[] }>(`/api/households/${householdId.value}/plans`).catch(() => null),
     ])
     envelopes.value = sortEnvelopes(data.envelopes)
+    unassigned.value = data.unassigned ?? null
     plans.value = planData?.plans ?? []
   } catch (error: any) {
     notice.value = { severity: 'error', text: 'Umschläge konnten nicht geladen werden: ' + (error.statusMessage || error.message) }
@@ -120,7 +127,7 @@ function openTransfer(envelope: EnvelopeItem) {
 <template>
   <ListPageShell title="Umschläge">
     <template v-if="openEnvelopes.length > 0" #summary>
-      <Tag :severity="totalBalance < 0 ? 'danger' : 'success'" :value="`Saldo gesamt ${formatMoney(totalBalance)}`" />
+      <Tag :severity="totalBalance < 0 ? 'danger' : 'success'" :value="`Saldo ${activeGroupInfo.label} ${formatMoney(totalBalance)}`" />
     </template>
     <template #toolbar>
       <!-- Issue #99: ein Anlegen-Affordance pro Seite — im First-Time-
@@ -133,6 +140,16 @@ function openTransfer(envelope: EnvelopeItem) {
         @click="dialogs?.openCreate(activeGroup)"
       />
     </template>
+
+    <!-- #207: freies Geld mit Umbuchen (Von = Zu verteilen) -->
+    <div v-if="unassigned" class="unassigned-line">
+      <span class="unassigned-line__text">
+        Zu verteilen:
+        <strong :class="{ 'is-negative': unassigned.free < 0 }">{{ formatMoney(unassigned.free) }} frei</strong>
+        <template v-if="unassigned.reserved > 0"> · {{ formatMoney(unassigned.reserved) }} vorgemerkt</template>
+      </span>
+      <Button label="Umbuchen" icon="pi pi-arrow-right-arrow-left" size="small" severity="secondary" outlined @click="openDistribute" />
+    </div>
 
     <div class="group-switch">
       <SelectButton
@@ -257,6 +274,30 @@ function openTransfer(envelope: EnvelopeItem) {
 
 <style scoped>
 /* Fuenf Gruppen passen mobil nicht nebeneinander: seitlich scrollen statt umbrechen. */
+.unassigned-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent-primary) 24%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-primary-soft);
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+}
+
+.unassigned-line strong {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.unassigned-line strong.is-negative {
+  color: var(--color-accent-danger-text);
+}
+
 .group-switch {
   overflow-x: auto;
   margin-bottom: 0.25rem;
