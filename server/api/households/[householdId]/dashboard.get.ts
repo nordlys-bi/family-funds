@@ -106,12 +106,14 @@ export default defineEventHandler(async (event) => {
     fixedCostPlanTx.map((tx) => ({ planId: tx.fixedCostPlanId!, date: tx.date })),
     monthStart,
     monthEnd,
+    now,
   )
   const incomeDue = countOpenPlans(
     incomePlans,
     incomePlanTx.map((tx) => ({ planId: tx.incomePlanId!, date: tx.date })),
     monthStart,
     monthEnd,
+    now,
   )
 
   return {

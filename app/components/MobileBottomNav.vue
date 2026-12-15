@@ -67,6 +67,7 @@ const primaryItems: NavItem[] = [
     matchPrefix: '/transactions',
   },
   { key: 'envelopes', label: 'Umschläge', icon: 'pi pi-wallet', to: '/budgeting/envelopes', matchPrefix: '/budgeting/envelopes' },
+  { key: 'plans', label: 'Planung', icon: 'pi pi-calendar', to: '/budgeting/plans' },
 ]
 
 // === Sekundäre Items (Mehr-Bottom-Sheet) ==============================

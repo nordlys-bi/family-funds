@@ -205,6 +205,11 @@ onBeforeUnmount(() => {
           <i class="pi pi-wallet nav-icon"></i>
           <span>Umschläge</span>
         </NuxtLink>
+        <!-- Issue #201: Fixkosten und Einnahmen abhaken. -->
+        <NuxtLink to="/budgeting/plans" class="nav-item" active-class="nav-item-active">
+          <i class="pi pi-calendar nav-icon"></i>
+          <span>Planung</span>
+        </NuxtLink>
 
         <div class="nav-divider" role="separator"></div>
         <div class="nav-section-title">Verwaltung</div>

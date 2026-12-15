@@ -297,6 +297,11 @@ model IncomePlan {
   // ADR-0005: ersetzt budgetId (Altbestand bis nach dem Umstieg).
   envelope     Envelope?           @relation(fields: [envelopeId], references: [id], onDelete: SetNull)
   envelopeId   String?
+  // Issue #201: "Eingang auf". Konto fuers Abhaken mit einem Klick; ohne Konto
+  // geht es nur ueber den Dialog. SetNull: Ein geloeschtes Konto macht den
+  // Plan nicht ungueltig, nur das Sofort-Abhaken faellt weg.
+  account      Account?            @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  accountId    String?
 }
 
 model FixedCostPlan {
@@ -322,6 +327,9 @@ model FixedCostPlan {
   // ADR-0005: ersetzt budgetId (Altbestand bis nach dem Umstieg).
   envelope     Envelope?            @relation(fields: [envelopeId], references: [id], onDelete: SetNull)
   envelopeId   String?
+  // Issue #201: "Bezahlt mit", siehe IncomePlan.
+  account      Account?             @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  accountId    String?
 }
 
 model ExpenseTransaction {
@@ -487,6 +495,8 @@ model Account {
   transfersOut        AccountTransfer[]    @relation("AccountTransferFrom")
   transfersIn         AccountTransfer[]    @relation("AccountTransferTo")
   adjustments         AccountAdjustment[]
+  fixedCostPlans      FixedCostPlan[]
+  incomePlans         IncomePlan[]
 
   @@index([householdId])
 }

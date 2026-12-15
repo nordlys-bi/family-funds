@@ -86,7 +86,7 @@ function listPeriodStarts(envelope: AllocationEnvelope, fromKey: number, toKey: 
  * basierte Plaene behalten ihren Tag; gibt es ihn im Zielmonat nicht (31. im
  * Februar), faellt die Faelligkeit auf den Monatsletzten.
  */
-function planDueDate(plan: AllocationPlan, index: number): Date {
+export function planDueDate(plan: Pick<AllocationPlan, 'frequency' | 'startDate'>, index: number): Date {
   const start = new Date(dayKey(plan.startDate))
   if (plan.frequency === 'WEEKLY') {
     start.setDate(start.getDate() + 7 * index)

@@ -43,6 +43,7 @@ describe('POST /planning', () => {
       startDate: new Date('2026-11-01T12:00:00'),
       endDate: null,
       envelopeId: 'env',
+      accountId: null,
     })
     expect(response).toEqual({ data: { kind: 'fixedCostPlan', item: { id: 'plan' } } })
   })
@@ -59,6 +60,7 @@ describe('POST /planning', () => {
     ['frequency', { frequency: 'DAILY' }],
     ['startDate', { startDate: undefined }],
     ['envelopeId', { envelopeId: 5 }],
+    ['accountId', { accountId: 'konto' }],
   ])('rejects an invalid %s', async (_name, change) => {
     await expect(createHandler(makeEvent({ ...body, ...change }))).rejects.toMatchObject({ statusCode: 400 })
     expect(planningMocks.createPlan).not.toHaveBeenCalled()
@@ -70,7 +72,14 @@ describe('PATCH /planning', () => {
     await updateHandler(makeEvent({ kind: 'incomePlan', id: 'plan', name: 'Gehalt' }))
     const changes = planningMocks.updatePlan.mock.calls[0]![3]
     expect(planningMocks.updatePlan.mock.calls[0]!.slice(0, 3)).toEqual([HH_ID, 'incomePlan', 'plan'])
-    expect(changes).toEqual({ name: 'Gehalt', envelopeId: undefined })
+    expect(changes).toEqual({ name: 'Gehalt', envelopeId: undefined, accountId: undefined })
+  })
+
+  it('passes a chosen account on and clears it with null', async () => {
+    const accountId = '0d3e2c1b-5a4f-4e3d-9c2b-1a0f9e8d7c6b'
+    await updateHandler(makeEvent({ kind: 'fixedCostPlan', id: 'plan', accountId }))
+    await updateHandler(makeEvent({ kind: 'fixedCostPlan', id: 'plan', accountId: null }))
+    expect(planningMocks.updatePlan.mock.calls.map((call) => call[3].accountId)).toEqual([accountId, null])
   })
 
   it('distinguishes "no envelope" from "unchanged"', async () => {

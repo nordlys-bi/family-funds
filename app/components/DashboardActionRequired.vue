@@ -72,10 +72,8 @@ const openRecurringCount = computed(
   () => (props.recurringDue?.fixedCostsOpen ?? 0) + (props.recurringDue?.incomeOpen ?? 0),
 )
 const hasRecurringDue = computed(() => openRecurringCount.value > 0)
-// Offene Fixkosten liegen bei den Fixkosten-Umschlaegen, offene Einnahmen bei den Einnahmen.
-const recurringDueLink = computed(() =>
-  (props.recurringDue?.fixedCostsOpen ?? 0) > 0 ? '/budgeting/envelopes?group=FIXED' : '/transactions/income',
-)
+// Issue #201: Offene Fixkosten und Einnahmen stehen beide auf der Seite "Planung".
+const recurringDueLink = '/budgeting/plans'
 const recurringDueLabel = computed(() => {
   const rd = props.recurringDue
   if (!rd) return ''
