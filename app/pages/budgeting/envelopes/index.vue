@@ -17,6 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { Notice } from '~/types/planning'
 import type { EnvelopeItem } from '~/types/envelope'
 import { isFirstRun } from '~/utils/household-age'
+import { envelopePlanHint, type PlanMonthItem } from '~/utils/plan-month'
 import { MOBILE_LIST_QUERY } from '~/composables/useListSwipe'
 import { ENVELOPE_GROUPS, isEnvelopeGroup, type EnvelopeGroup } from '~/utils/envelope-options'
 
@@ -72,6 +73,9 @@ const totalBalance = computed(() =>
 // Empty-State (issue #13): First-Time fuer neue Haushalte, No-Data sonst.
 const showFirstTimeEmpty = computed(() => envelopes.value.length === 0 && isFirstRun(activeHousehold.value))
 
+const plans = ref<PlanMonthItem[]>([])
+const planHint = (envelope: EnvelopeItem) => envelopePlanHint(plans.value, envelope.id)
+
 async function loadEnvelopes() {
   if (!householdId.value) {
     envelopes.value = []
@@ -80,8 +84,13 @@ async function loadEnvelopes() {
   }
   loading.value = true
   try {
-    const data = await $fetch<{ envelopes: EnvelopeItem[] }>(`/api/households/${householdId.value}/envelopes`)
+    // Plaene nur fuer den kurzen Hinweis je Zeile (#202); scheitert das, fehlt nur der Hinweis.
+    const [data, planData] = await Promise.all([
+      $fetch<{ envelopes: EnvelopeItem[] }>(`/api/households/${householdId.value}/envelopes`),
+      $fetch<{ plans: PlanMonthItem[] }>(`/api/households/${householdId.value}/plans`).catch(() => null),
+    ])
     envelopes.value = sortEnvelopes(data.envelopes)
+    plans.value = planData?.plans ?? []
   } catch (error: any) {
     notice.value = { severity: 'error', text: 'Umschläge konnten nicht geladen werden: ' + (error.statusMessage || error.message) }
   } finally {
@@ -195,7 +204,7 @@ function openTransfer(envelope: EnvelopeItem) {
             @swipe-right="dialogs?.openEdit(envelope)"
             @swipe-left="openTransfer(envelope)"
           >
-            <EnvelopeListRow :envelope="envelope" :format-money="formatMoney" :target-name="targetName(envelope)">
+            <EnvelopeListRow :envelope="envelope" :format-money="formatMoney" :target-name="targetName(envelope)" :plan-hint="planHint(envelope)">
               <template #actions>
                 <Button
                   v-if="!isMobileList"

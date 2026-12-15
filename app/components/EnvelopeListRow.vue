@@ -24,6 +24,8 @@ const props = defineProps<{
   formatMoney: (cents: number) => string
   /** Name des Ziels bei geschlossenen Umschlaegen. */
   targetName?: string | null
+  /** Kurzer Plan-Hinweis wie "3 Pläne · 1 offen" (#202); die Plaene selbst stehen auf der Detailseite. */
+  planHint?: string | null
 }>()
 
 const balance = computed(() => props.envelope.balance.balance)
@@ -63,6 +65,7 @@ const periodLabel = computed(() =>
           <span v-if="!isClosed && envelope.targetAmount" class="envelope-row__period">
             {{ formatMoney(balance) }} von {{ formatMoney(envelope.targetAmount) }}
           </span>
+          <span v-if="!isClosed && planHint" class="envelope-row__period">{{ planHint }}</span>
           <span v-if="!isClosed && envelope.reserved > 0" class="envelope-row__period">
             +{{ formatMoney(envelope.reserved) }} kommen bis Monatsende
           </span>
