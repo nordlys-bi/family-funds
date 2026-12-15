@@ -78,3 +78,10 @@ export function sortEnvelopes<T extends EnvelopeOption>(envelopes: T[]): T[] {
     GROUP_ORDER.indexOf(left.group) - GROUP_ORDER.indexOf(right.group) || left.name.localeCompare(right.name, 'de'),
   )
 }
+
+/**
+ * Wert fuer "Zu verteilen" in Umschlag-Feldern (Plan-Formular, Erfassen-Dialog,
+ * #201/#203). `null` heisst dort "noch nicht gewaehlt"; der Server bekommt fuer
+ * beides `null`. So bleibt "Zu verteilen" eine bewusste Wahl.
+ */
+export const UNASSIGNED_ENVELOPE = 'unassigned'

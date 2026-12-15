@@ -11,11 +11,15 @@ defineProps<{
   formatMoney: (cents: number) => string
 }>()
 
+import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
+
 const quickCapture = useQuickCapture()
+// Von der "Zu verteilen"-Karte: Von = Zu verteilen, Nach leer (#203).
+const openTransfer = () => quickCapture.open('transfer', { fromEnvelopeId: UNASSIGNED_ENVELOPE })
 </script>
 
 <template>
-  <button type="button" class="unassigned" aria-label="Geld aus „Zu verteilen“ umbuchen" @click="quickCapture.open('transfer')">
+  <button type="button" class="unassigned" aria-label="Geld aus „Zu verteilen“ umbuchen" @click="openTransfer">
     <div class="unassigned__head">
       <span class="unassigned__label">Zu verteilen</span>
       <i class="pi pi-arrow-right unassigned__chevron" aria-hidden="true" />

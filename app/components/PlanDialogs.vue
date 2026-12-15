@@ -15,7 +15,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Frequency } from '~/types/planning'
 import type { RecurringPlanFormData } from '~/components/RecurringPlanForm.vue'
 import { accountErrorText } from '~/utils/account-options'
-import { markDate, UNASSIGNED_ENVELOPE, type PlanKind, type PlanMonthItem } from '~/utils/plan-month'
+import { markDate, type PlanKind, type PlanMonthItem } from '~/utils/plan-month'
+import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
 
 const props = defineProps<{
   /** Ohne Konten im Haushalt braucht eine Buchung keins. */

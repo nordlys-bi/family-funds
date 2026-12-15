@@ -83,12 +83,6 @@ export function markDate(nextOpenDate: string | null, today: Date = new Date()):
 }
 
 /**
- * Wert fuer "Zu verteilen" im Umschlag-Feld des Plan-Formulars. `null` heisst
- * dort "noch nicht gewaehlt"; der Server bekommt fuer beides `null`.
- */
-export const UNASSIGNED_ENVELOPE = 'unassigned'
-
-/**
  * Plaene eines Umschlags (Detailseite, #202): erst was im Monat faellig ist
  * (wie in der Monatsansicht), danach die uebrigen nach naechster Faelligkeit.
  * Fixkosten vor Einnahmen.

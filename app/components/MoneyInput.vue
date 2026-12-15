@@ -32,6 +32,9 @@ defineProps<{
       <input> weitergereicht, damit <label for="..."> das Feld korrekt
       fokussiert. */
   id?: string
+  /** Fokus beim Oeffnen eines Dialogs: PrimeVue Dialog fokussiert zuerst ein
+      Element mit [autofocus] (#203: Betrag zuerst). */
+  autofocus?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -52,6 +55,7 @@ const emit = defineEmits<{
     :min="min"
     :max="max"
     :inputId="id"
+    :pt="autofocus ? { pcInputText: { root: { autofocus: true } } } : undefined"
     fluid
     @update:modelValue="(v) => $emit('update:modelValue', v)"
   />

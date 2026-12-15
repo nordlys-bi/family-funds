@@ -37,7 +37,6 @@ const showClosed = ref(false)
 const dialogs = ref<{
   openCreate: (group?: EnvelopeGroup) => void
   openEdit: (envelope: EnvelopeItem) => void
-  openTransfer: (envelope: EnvelopeItem) => void
 } | null>(null)
 
 const route = useRoute()
@@ -111,8 +110,10 @@ watch(householdId, loadEnvelopes)
 // Der globale Erfassen-Dialog bucht auch von hier aus: Salden neu holen.
 watch(useQuickCapture().savedTick, loadEnvelopes)
 
+// Ein Umbuchen-Modell (#203): Erfassen-Dialog, Nach = dieser Umschlag.
+const quickCapture = useQuickCapture()
 function openTransfer(envelope: EnvelopeItem) {
-  dialogs.value?.openTransfer(envelope)
+  quickCapture.open('transfer', { toEnvelopeId: envelope.id })
 }
 </script>
 

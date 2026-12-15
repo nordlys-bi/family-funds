@@ -1,6 +1,7 @@
 <!--
-  EnvelopeActionDialogs — Anlegen/Bearbeiten, Schließen, Umbuchen und Löschen
-  eines Umschlags (ADR-0005). Ausgelagert aus der frueheren Umschlag-Seite,
+  EnvelopeActionDialogs — Anlegen/Bearbeiten, Schließen und Löschen
+  eines Umschlags (ADR-0005). Umbuchen laeuft seit #203 ueber den
+  Erfassen-Dialog (ein Modell: Von/Nach). Ausgelagert aus der frueheren Umschlag-Seite,
   weil Liste (Anlegen, Swipe-Bearbeiten/-Loeschen, #140) und Detailseite
   (alle Aktionen) dieselben Dialoge brauchen.
 
@@ -245,99 +246,7 @@ async function saveClose() {
   }
 }
 
-// === Umbuchen ==========================================================
-// Geld zwischen diesem Umschlag und einem anderen oder "Zu verteilen"
-// (ADR-0005). Richtung als Auswahl; die Gegenseite ist '' fuer "Zu verteilen".
-const transferDialogOpen = ref(false)
-const transferSaving = ref(false)
-const transferError = ref<string | null>(null)
-const transferForm = ref({
-  envelopeId: '',
-  counterpartId: '',
-  direction: 'out' as 'out' | 'in',
-  amount: null as number | null,
-  date: new Date() as Date | null,
-  note: '',
-})
-const transferEnvelope = computed(() => envelopesById.value.get(transferForm.value.envelopeId) ?? null)
-const transferDialogHeader = computed(() => `Umbuchen: ${transferEnvelope.value?.name ?? ''}`)
-const transferNotePlaceholder = computed(() => `Umbuchung ${transferEnvelope.value?.name ?? ''}`)
-const transferCounterpartOptions = computed(() => [
-  { label: 'Zu verteilen', value: '' },
-  ...sortEnvelopes(envelopesBookableOn(props.envelopes, transferForm.value.date))
-    .filter((envelope) => envelope.id !== transferForm.value.envelopeId)
-    .map((envelope) => ({ label: envelope.name, value: envelope.id, group: envelope.group })),
-])
-const transferDirectionOptions = computed(() => [
-  { label: 'Aus diesem Umschlag', value: 'out' },
-  { label: 'In diesen Umschlag', value: 'in' },
-])
-// Kein Saldo-Limit (ADR-0005), nur ein Hinweis, wenn der Saldo dadurch
-// negativ wird.
-const transferOverdraws = computed(() =>
-  transferForm.value.direction === 'out'
-  && transferEnvelope.value !== null
-  && transferForm.value.amount !== null
-  && Math.round(transferForm.value.amount * 100) > balanceOf(transferEnvelope.value),
-)
-
-/**
- * `preset` belegt den Dialog vor — z. B. "Ausgleichen" bei negativem Saldo:
- * Richtung in den Umschlag, Betrag = Ueberziehung. Ohne Preset der haeufigste
- * Fall: positiven Saldo weitergeben.
- */
-function openTransfer(envelope: EnvelopeItem, preset?: { direction: 'out' | 'in'; amountCents: number }) {
-  const defaultCents = preset ? preset.amountCents : balanceOf(envelope)
-  transferForm.value = {
-    envelopeId: envelope.id,
-    counterpartId: '',
-    direction: preset?.direction ?? 'out',
-    amount: defaultCents > 0 ? defaultCents / 100 : null,
-    date: new Date(),
-    note: '',
-  }
-  transferError.value = null
-  transferDialogOpen.value = true
-}
-
-async function saveTransfer() {
-  if (!transferEnvelope.value) return
-  if (transferForm.value.amount == null || transferForm.value.amount <= 0) {
-    transferError.value = 'Betrag muss größer als 0 sein.'
-    return
-  }
-  if (!transferForm.value.date) {
-    transferError.value = 'Bitte ein Datum wählen.'
-    return
-  }
-  transferSaving.value = true
-  transferError.value = null
-  try {
-    const own = transferEnvelope.value.id
-    const other = transferForm.value.counterpartId || null
-    await $fetch(`/api/households/${props.householdId}/transfers`, {
-      method: 'POST',
-      body: {
-        fromEnvelopeId: transferForm.value.direction === 'out' ? own : other,
-        toEnvelopeId: transferForm.value.direction === 'out' ? other : own,
-        amount: transferForm.value.amount,
-        date: formatDateToInputString(transferForm.value.date),
-        note: transferForm.value.note || `Umbuchung ${transferEnvelope.value.name}`,
-      },
-    })
-    transferDialogOpen.value = false
-    emit('changed')
-    emit('notice', { severity: 'success', text: 'Umbuchung wurde gespeichert.' })
-  } catch (error: any) {
-    transferError.value = error.data?.data?.reason === 'before-ledger'
-      ? 'Das Datum liegt vor dem Start von „Zu verteilen“. Bitte ein späteres Datum wählen.'
-      : 'Umbuchung fehlgeschlagen: ' + (error.statusMessage || error.message)
-  } finally {
-    transferSaving.value = false
-  }
-}
-
-defineExpose({ openCreate, openEdit, openClose, openTransfer, remove, deletingId })
+defineExpose({ openCreate, openEdit, openClose, remove, deletingId })
 </script>
 
 <template>
@@ -385,50 +294,6 @@ defineExpose({ openCreate, openEdit, openClose, openTransfer, remove, deletingId
       />
     </FormFieldRow>
     <Message v-if="closeError" severity="error" variant="simple">{{ closeError }}</Message>
-  </FormDialog>
-
-  <!-- ADR-0005: Umbuchung zwischen Umschlaegen oder mit "Zu verteilen". -->
-  <FormDialog
-    v-model:visible="transferDialogOpen"
-    :header="transferDialogHeader"
-    submit-label="Umbuchen"
-    :saving="transferSaving"
-    @save="saveTransfer"
-    @cancel="transferDialogOpen = false"
-  >
-    <p class="dialog-hint">Aktueller Saldo: {{ formatMoney(balanceOf(transferEnvelope)) }}</p>
-    <FormFieldRow label="Richtung" html-for="transfer-direction" wide>
-      <Select
-        id="transfer-direction"
-        v-model="transferForm.direction"
-        :options="transferDirectionOptions"
-        option-label="label"
-        option-value="value"
-      />
-    </FormFieldRow>
-    <FormFieldRow :label="transferForm.direction === 'out' ? 'Nach' : 'Von'" html-for="transfer-counterpart" wide>
-      <EnvelopeSelect
-        id="transfer-counterpart"
-        v-model="transferForm.counterpartId"
-        :options="transferCounterpartOptions"
-        option-label="label"
-        option-value="value"
-        placeholder="Zu verteilen"
-      />
-    </FormFieldRow>
-    <FormFieldRow label="Betrag" html-for="transfer-amount">
-      <MoneyInput id="transfer-amount" v-model="transferForm.amount" :currency="currency" />
-    </FormFieldRow>
-    <FormFieldRow label="Datum" html-for="transfer-date" subtle>
-      <DatePicker id="transfer-date" v-model="transferForm.date" show-icon date-format="dd.mm.yy" />
-    </FormFieldRow>
-    <FormFieldRow label="Notiz" html-for="transfer-note" wide>
-      <InputText id="transfer-note" v-model="transferForm.note" :placeholder="transferNotePlaceholder" />
-    </FormFieldRow>
-    <Message v-if="transferOverdraws" severity="warn" variant="simple">
-      Der Saldo des Umschlags wird dadurch negativ.
-    </Message>
-    <Message v-if="transferError" severity="error" variant="simple">{{ transferError }}</Message>
   </FormDialog>
 </template>
 

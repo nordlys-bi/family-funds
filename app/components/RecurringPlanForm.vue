@@ -30,7 +30,7 @@
 import { computed } from 'vue'
 import type { Frequency } from '~/types/planning'
 import type { EnvelopeGroup } from '~/utils/envelope-options'
-import { UNASSIGNED_ENVELOPE } from '~/utils/plan-month'
+import { UNASSIGNED_ENVELOPE } from '~/utils/envelope-options'
 
 export type RecurringPlanFormData = {
   name: string
