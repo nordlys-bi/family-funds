@@ -239,38 +239,40 @@ const bookNowTitle = (plan: PlanMonthItem) => (dialogs.value?.canBookNow(plan)
                 <span v-if="rhythmText(plan)">{{ rhythmText(plan) }}</span>
               </span>
             </template>
+            <!-- Betrag und die zwei Wege zum Abhaken (Entscheidung Q3) stehen gemeinsam
+                 im Aside: Haekchen bucht sofort, Haekchen mit Stift oeffnet den
+                 vorbelegten Dialog. Als #actions landeten sie mobil in einer eigenen
+                 Fusszeile unter dem Betrag und verdoppelten die Zeilenhoehe. -->
             <template #aside>
-              <span class="plan-row__amount">{{ section.sign }} {{ formatMoney(plan.amount) }}{{ amountUnit(plan) }}</span>
-            </template>
-            <!-- Zwei Wege zum Abhaken (Entscheidung Q3): Haekchen bucht sofort,
-                 Haekchen mit Stift oeffnet den vorbelegten Dialog. -->
-            <template v-if="view === 'month' && (plan.status === 'open' || plan.status === 'overdue')" #actions>
-              <span class="plan-row__ticks">
-                <Button
-                  icon="pi pi-check"
-                  rounded
-                  outlined
-                  size="small"
-                  :severity="plan.status === 'overdue' ? 'warn' : 'secondary'"
-                  :disabled="!dialogs?.canBookNow(plan)"
-                  :loading="dialogs?.bookingId === plan.id"
-                  :aria-label="bookNowTitle(plan)"
-                  :title="bookNowTitle(plan)"
-                  @click="dialogs?.bookNow(plan)"
-                />
-                <Button
-                  rounded
-                  text
-                  size="small"
-                  severity="secondary"
-                  class="plan-row__tick-edit"
-                  :aria-label="`${plan.name}: vor dem Buchen anpassen`"
-                  title="Vor dem Buchen anpassen"
-                  @click="dialogs?.openMark(plan)"
-                >
-                  <i class="pi pi-check" aria-hidden="true" />
-                  <i class="pi pi-pencil plan-row__pen" aria-hidden="true" />
-                </Button>
+              <span class="plan-row__aside">
+                <span class="plan-row__amount">{{ section.sign }} {{ formatMoney(plan.amount) }}{{ amountUnit(plan) }}</span>
+                <span v-if="view === 'month' && (plan.status === 'open' || plan.status === 'overdue')" class="plan-row__ticks">
+                  <Button
+                    icon="pi pi-check"
+                    rounded
+                    outlined
+                    size="small"
+                    :severity="plan.status === 'overdue' ? 'warn' : 'secondary'"
+                    :disabled="!dialogs?.canBookNow(plan)"
+                    :loading="dialogs?.bookingId === plan.id"
+                    :aria-label="bookNowTitle(plan)"
+                    :title="bookNowTitle(plan)"
+                    @click="dialogs?.bookNow(plan)"
+                  />
+                  <Button
+                    rounded
+                    text
+                    size="small"
+                    severity="secondary"
+                    class="plan-row__tick-edit"
+                    :aria-label="`${plan.name}: vor dem Buchen anpassen`"
+                    title="Vor dem Buchen anpassen"
+                    @click="dialogs?.openMark(plan)"
+                  >
+                    <i class="pi pi-check" aria-hidden="true" />
+                    <i class="pi pi-pencil plan-row__pen" aria-hidden="true" />
+                  </Button>
+                </span>
               </span>
             </template>
             <!-- Bearbeiten/Loeschen nur ab 640px als Buttons; mobil per Swipe (#132). -->
@@ -338,6 +340,13 @@ const bookNowTitle = (plan: PlanMonthItem) => (dialogs.value?.canBookNow(plan)
 
 .plan-row--done {
   opacity: 0.6;
+}
+
+.plan-row__aside {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .plan-row__ticks {
