@@ -2,10 +2,11 @@
   Umschlag-Detailseite (ADR-0005): ein Umschlag als virtuelles Konto.
 
   Der Kopf beantwortet ohne Scrollen (375 px) "wie viel ist da, wohin geht
-  der Trend?": Saldo gross, Veraenderung im gewaehlten Zeitraum und eine kompakte Leiste der laufenden Periode. Darunter
-  das Diagramm, Umbuchen als einzige Primaeraktion, die nach Periode
-  gruppierte Ereignisliste und (mobil einklappbar) Betraege und verknuepfte
-  Vorgaenger/Nachfolger. Seltene Owner-Aktionen stecken im "⋯"-Menue.
+  der Trend?" (#204): Name, eine Zeile "Gruppe · Zuteilung", Saldo mit Trend,
+  genau ein Streifen je Gruppe und die zwei haeufigen Aktionen (Ausgabe
+  erfassen, Umbuchen). Alles andere steckt im "⋯"-Menue. Darunter die Plaene,
+  das Diagramm (mobil eingeklappt) und alle Ereignisse als gleich aufgebaute,
+  aus der Liste heraus aenderbare Zeilen.
 
   Der aktive Haushalt kommt wie ueberall aus useHousehold; eine ID, die es
   im Haushalt nicht gibt (unbekannt, fremd oder kein UUID), zeigt eine
@@ -17,6 +18,10 @@ import Menu from 'primevue/menu'
 import type { Notice } from '~/types/planning'
 import type { EnvelopeHistoryEntry, EnvelopeHistoryResponse, EnvelopeItem } from '~/types/envelope'
 import type { BalanceChartEvent } from '~/components/EnvelopeBalanceChart.vue'
+import type { TransactionEditPayload } from '~/components/TransactionRowEditor.vue'
+import type { TransactionItem } from '~/composables/useTransactionList'
+import { MOBILE_LIST_QUERY } from '~/composables/useListSwipe'
+import { accountErrorText } from '~/utils/account-options'
 import { compactMoneyLabel } from '~/utils/balance-chart'
 import { ENVELOPE_GROUPS } from '~/utils/envelope-options'
 import {
@@ -117,10 +122,9 @@ async function loadEnvelopes() {
 
 // === Saldo-Verlauf =====================================================
 // months: 0 = "Alles" (ab dem fruehesten Saldo-Start der Kette).
+// #204: drei Zeitraeume reichen; dazwischen lag selten eine andere Frage.
 const RANGES = [
-  { months: 1, label: '1 M' },
   { months: 3, label: '3 M' },
-  { months: 6, label: '6 M' },
   { months: 12, label: '12 M' },
   { months: 0, label: 'Alles' },
 ] as const
@@ -277,14 +281,6 @@ const predecessorNames = computed(() =>
 )
 
 // === Ereignisliste, nach Budgetperiode gruppiert =========================
-const ENTRY_ICONS: Record<EnvelopeHistoryEntry['type'], string> = {
-  allocation: 'pi pi-plus-circle',
-  income: 'pi pi-plus',
-  expense: 'pi pi-shopping-cart',
-  transfer: 'pi pi-arrow-right-arrow-left',
-  carryover: 'pi pi-link',
-}
-
 function entryTitle(entry: EnvelopeHistoryEntry): string {
   const other = entry.counterpartName ?? 'Zu verteilen'
   switch (entry.type) {
@@ -351,7 +347,7 @@ function toggleGroup(start: string) {
 }
 
 // Tipp auf einen Diagramm-Punkt: Gruppe aufklappen, hinscrollen, kurz
-// hervorheben. Ein Tag ohne eigene Zeile (nur Zuteilung) hebt den Kopf hervor.
+// hervorheben. Ein Tag ohne eigene Zeile hebt den Kopf der Gruppe hervor.
 const highlightDate = ref<string | null>(null)
 const highlightGroup = ref<string | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout> | null = null
@@ -360,7 +356,7 @@ async function onChartSelect(date: string) {
   const group = groups.value.find((item) => item.start <= date && (item.end === null || date < item.end))
   if (!group) return
   if (!openGroups.value.has(group.start)) toggleGroup(group.start)
-  const hasRow = group.entries.some((entry) => entry.date === date)
+  const hasRow = groupRows(group).some((entry) => entry.date === date)
   highlightDate.value = hasRow ? date : null
   highlightGroup.value = hasRow ? null : group.start
   await nextTick()
@@ -408,6 +404,9 @@ const actionItems = computed(() => {
   const closedHint = hasClosingDate.value ? 'Umschlag ist geschlossen' : null
   const deleteHint = ownerHint ?? (current?.hasBookings ? 'Hat Buchungen – nur Schließen möglich' : null)
   return [
+    // #204: keine eigene Ueberzogen-Zeile mehr; der rote Saldo zeigt es, das
+    // Ausgleichen steckt hier.
+    ...(overdrawn.value ? [{ label: 'Ausgleichen', icon: 'pi pi-arrow-right-arrow-left', hint: `Fehlende ${formatMoney(-balance.value)} umbuchen`, command: openBalanceFix }] : []),
     {
       label: 'Bearbeiten',
       icon: 'pi pi-pen-to-square',
@@ -433,12 +432,35 @@ const actionItems = computed(() => {
   ]
 })
 
-const asideOpen = ref(false)
+// === Kopf (#204) ========================================================
+// Eine Textzeile "Gruppe · Zuteilung" statt Tags.
+const allocationText = computed(() => {
+  const current = envelope.value
+  if (!current) return ''
+  if (current.allocationSource === 'FIXED') return `${formatMoney(current.allocationAmount ?? 0)} ${frequencyLabel(current.frequency).toLowerCase()}`
+  if (current.allocationSource === 'PLANS') return `Zuteilung aus Plänen, ${frequencyLabel(current.frequency).toLowerCase()}`
+  return 'keine regelmäßige Zuteilung'
+})
+const headSubline = computed(() => [envelopeGroupLabel.value, allocationText.value, isClosed.value ? 'geschlossen' : null].filter(Boolean).join(' · '))
 
-function periodTransactionsLink() {
-  if (!envelope.value || !period.value) return null
-  return periodExpensesLink(envelope.value.id, period.value.start, period.value.end)
+// Genau ein Streifen je Gruppe: laufende Ausgaben die Periode, Fixkosten
+// nichts (dort stehen die Plaene), sonst das Sparziel, falls gesetzt.
+const headStrip = computed<'period' | 'target' | null>(() => {
+  if (!envelope.value || isClosed.value) return null
+  if (envelope.value.group === 'RUNNING') return period.value ? 'period' : null
+  if (envelope.value.group === 'FIXED') return null
+  return targetPercent.value !== null ? 'target' : null
+})
+
+// "Ausgabe erfassen" aus dem Umschlag heraus: mit diesem Umschlag (#203).
+function openExpense() {
+  quickCapture.open('expense', { envelopeId: envelopeId.value })
 }
+
+// Diagramm mobil eingeklappt: Kopf und Plaene sollen ohne Scrollen sichtbar sein.
+const isMobile = useMediaQuery(MOBILE_LIST_QUERY)
+const chartOpen = ref(false)
+const showChart = computed(() => !isMobile.value || chartOpen.value)
 
 // === Gebuchte Zuteilung aendern ==========================================
 // Nur der OWNER, nur der Betrag; 0 setzt die Periode aus (ADR-0005, Regel 3).
@@ -529,7 +551,8 @@ async function saveTransferEdit() {
   }
 }
 
-async function removeTransfer() {
+async function removeTransfer(entry?: EnvelopeHistoryEntry) {
+  if (entry) openTransferEdit(entry)
   const edit = transferEdit.value
   if (!edit || !householdId.value) return
   // ConfirmSheet (issue #51): Umbuchungen werden hart geloescht, ohne Undo.
@@ -560,6 +583,168 @@ async function removeTransfer() {
 
 function onDeleted(id: string) {
   if (id === envelopeId.value) router.push('/budgeting/envelopes')
+}
+
+// === Ereigniszeilen (#204) =================================================
+// Zuteilungen, Umbuchungen, Ausgaben und Einnahmen als gleich aufgebaute
+// Zeilen, chronologisch einsortiert (neueste zuerst).
+function groupRows(group: { entries: EnvelopeHistoryEntry[]; allocationEntries: EnvelopeHistoryEntry[] }) {
+  return [...group.allocationEntries, ...group.entries]
+    .filter((entry) => !entry.id || !hiddenIds.value.has(entry.id))
+    .sort((left, right) => right.date.localeCompare(left.date))
+}
+
+function rowTitle(entry: EnvelopeHistoryEntry) {
+  if (entry.type === 'allocation') return entry.amount === 0 ? 'Zuteilung ausgesetzt' : 'Zuteilung'
+  return entryTitle(entry)
+}
+
+function rowDetail(entry: EnvelopeHistoryEntry) {
+  const parts = [entry.type === 'transfer' ? entry.text : null, chainSuffix(entry).trim().replace(/^\(|\)$/g, '') || null]
+  return parts.filter(Boolean).join(' · ') || null
+}
+
+const rowAmount = (entry: EnvelopeHistoryEntry) => `${entry.amount > 0 ? '+' : ''}${formatMoney(entry.amount)}`
+
+// Zuteilungen aendert nur der OWNER (ADR-0005), Buchungen und Umbuchungen
+// jedes Mitglied. Automatische Eintraege (Uebertrag) bleiben ohne Aktionen.
+function canEditEntry(entry: EnvelopeHistoryEntry) {
+  if (!entry.id || entry.type === 'carryover') return false
+  return entry.type === 'allocation' ? canManageHousehold.value : true
+}
+
+function canRemoveEntry(entry: EnvelopeHistoryEntry) {
+  if (!canEditEntry(entry)) return false
+  return entry.type !== 'allocation' || entry.amount !== 0
+}
+
+const removeLabel = (entry: EnvelopeHistoryEntry) => (entry.type === 'allocation' ? 'Aussetzen (0 €)' : 'Löschen')
+
+function editEntry(entry: EnvelopeHistoryEntry) {
+  if (entry.type === 'allocation') openAllocationEdit(entry)
+  else if (entry.type === 'transfer') openTransferEdit(entry)
+  else if (entry.type === 'expense' || entry.type === 'income') startInlineEdit(entry)
+}
+
+async function removeEntry(entry: EnvelopeHistoryEntry) {
+  if (entry.type === 'allocation') await suspendAllocation(entry)
+  else if (entry.type === 'transfer') await removeTransfer(entry)
+  else if (entry.type === 'expense' || entry.type === 'income') await deleteBooking(entry)
+}
+
+// Zuteilung aussetzen = Betrag 0, nie loeschen (ADR-0005). Ruecknahme ueber
+// "Bearbeiten" mit dem alten Betrag.
+async function suspendAllocation(entry: EnvelopeHistoryEntry) {
+  if (!householdId.value || !entry.id) return
+  try {
+    await $fetch(`/api/households/${householdId.value}/transfers/${entry.id}`, { method: 'PATCH', body: { amount: 0 } })
+    notice.value = { severity: 'success', text: `Zuteilung vom ${shortDate(entry.date)} ausgesetzt. Über „Bearbeiten“ lässt sie sich wieder setzen.` }
+    await reload()
+  } catch (error: any) {
+    notice.value = { severity: 'error', text: 'Zuteilung konnte nicht ausgesetzt werden: ' + (error.statusMessage || error.message) }
+  }
+}
+
+// Geteiltes Menue fuer das Tippen auf eine Zeile (mobil), wie auf der Buchungsseite.
+const rowMenu = ref<InstanceType<typeof Menu> | null>(null)
+const rowMenuEntry = ref<EnvelopeHistoryEntry | null>(null)
+function openRowMenu(event: Event, entry: EnvelopeHistoryEntry) {
+  rowMenuEntry.value = entry
+  rowMenu.value?.toggle(event)
+}
+const rowMenuItems = computed(() => {
+  const entry = rowMenuEntry.value
+  if (!entry) return []
+  return [
+    ...(canEditEntry(entry) ? [{ label: 'Bearbeiten', icon: 'pi pi-pen-to-square', command: () => editEntry(entry) }] : []),
+    ...(canRemoveEntry(entry) ? [{ label: removeLabel(entry), icon: entry.type === 'allocation' ? 'pi pi-pause' : 'pi pi-trash', command: () => removeEntry(entry) }] : []),
+  ]
+})
+
+// --- Ausgaben/Einnahmen inline bearbeiten (TransactionRowEditor, wie expenses.vue)
+const { envelopes: editorEnvelopes, load: loadEditorEnvelopes, bindingOf } = useEnvelopeOptions()
+const { accounts, load: loadAccounts } = useAccountOptions()
+const editorEnvelopeOptions = computed(() => [
+  { label: 'Zu verteilen', value: '' },
+  ...editorEnvelopes.value.map((item) => ({ label: item.name, value: item.id, group: item.group, balanceSince: item.balanceSince, closedAt: item.closedAt ?? null })),
+])
+const editingEntryId = ref<string | null>(null)
+const inlineSaving = ref(false)
+const inlineError = ref<string | null>(null)
+
+function entryAsTransaction(entry: EnvelopeHistoryEntry): TransactionItem {
+  return {
+    id: entry.id!,
+    kind: entry.type === 'income' ? 'income' : 'expense',
+    amount: Math.abs(entry.amount),
+    description: entry.text,
+    date: entry.date,
+    envelopeId: entry.envelopeId,
+    accountId: entry.accountId ?? null,
+    user: { id: '', displayName: null, email: '' },
+  }
+}
+
+function startInlineEdit(entry: EnvelopeHistoryEntry) {
+  inlineError.value = null
+  editingEntryId.value = entry.id
+  loadEditorEnvelopes(householdId.value)
+  loadAccounts(householdId.value)
+}
+
+async function saveInlineEdit(entry: EnvelopeHistoryEntry, payload: TransactionEditPayload) {
+  if (!householdId.value || !entry.id) return
+  if (payload.amount == null || payload.amount <= 0) {
+    inlineError.value = 'Betrag muss größer als 0 sein.'
+    return
+  }
+  inlineSaving.value = true
+  inlineError.value = null
+  try {
+    await $fetch(`/api/households/${householdId.value}/transactions`, {
+      method: 'PATCH',
+      body: { kind: entry.type, id: entry.id, ...payload, envelopeId: payload.envelopeId || null },
+    })
+    editingEntryId.value = null
+    await Promise.all([reload(), loadPlans()])
+  } catch (error: any) {
+    inlineError.value = accountErrorText(error) || 'Buchung konnte nicht gespeichert werden.'
+  } finally {
+    inlineSaving.value = false
+  }
+}
+
+// --- Ausgaben/Einnahmen loeschen: Soft-Delete mit Rueckgaengig (#58)
+const hiddenIds = ref<Set<string>>(new Set())
+function hideLocal(id: string) { hiddenIds.value = new Set([...hiddenIds.value, id]) }
+function showLocal(item: { id: string }) {
+  const next = new Set(hiddenIds.value)
+  next.delete(item.id)
+  hiddenIds.value = next
+}
+const afterBookingChange = () => { void Promise.all([reload(), loadPlans()]) }
+const undoExpense = useUndoableDelete<{ id: string; description: string | null }>({ householdId: () => householdId.value, kind: 'expense', onRemoveLocal: hideLocal, onRestoreLocal: showLocal, onAfterChange: afterBookingChange })
+const undoIncome = useUndoableDelete<{ id: string; description: string | null }>({ householdId: () => householdId.value, kind: 'income', onRemoveLocal: hideLocal, onRestoreLocal: showLocal, onAfterChange: afterBookingChange })
+const undoKind = ref<'expense' | 'income'>('expense')
+const undoApi = computed(() => (undoKind.value === 'income' ? undoIncome : undoExpense))
+const undoLatest = computed(() => {
+  const entries = Array.from(undoApi.value.pending.value.values())
+  return entries[entries.length - 1] ?? null
+})
+const undoRemaining = ref(0)
+let undoTimer: ReturnType<typeof setInterval> | null = null
+watch(() => undoLatest.value?.item.id, (id) => {
+  if (undoTimer) clearInterval(undoTimer)
+  undoTimer = null
+  undoRemaining.value = id ? 5 : 0
+  if (id && import.meta.client) undoTimer = setInterval(() => { if (undoRemaining.value > 0) undoRemaining.value -= 1 }, 1000)
+})
+onBeforeUnmount(() => { if (undoTimer) clearInterval(undoTimer) })
+
+async function deleteBooking(entry: EnvelopeHistoryEntry) {
+  if (!entry.id) return
+  undoKind.value = entry.type === 'income' ? 'income' : 'expense'
+  await undoApi.value.deleteWithUndo({ id: entry.id, description: entry.text })
 }
 </script>
 
@@ -606,21 +791,9 @@ function onDeleted(id: string) {
         <div class="detail-head__top">
           <div class="detail-head__title">
             <h1>{{ envelope.name }}</h1>
-            <div class="detail-head__tags">
-              <span class="tag">{{ envelopeGroupLabel }}</span>
-              <span v-if="envelope.allocationSource !== 'NONE'" class="tag">{{ frequencyLabel(envelope.frequency) }}</span>
-              <span v-if="isClosed" class="tag tag--closed">geschlossen</span>
-            </div>
+            <p class="detail-head__subline">{{ headSubline }}</p>
           </div>
           <div class="detail-head__actions">
-            <!-- Desktop: Umbuchen oben rechts im Kopf; mobil unter dem Diagramm -->
-            <Button
-              v-if="!isClosed"
-              label="Umbuchen"
-              icon="pi pi-arrow-right-arrow-left"
-              class="primary-action__button primary-action--head"
-              @click="openTransfer"
-            />
             <Button
               icon="pi pi-ellipsis-h"
               text
@@ -646,11 +819,11 @@ function onDeleted(id: string) {
           </div>
         </div>
         <div class="detail-head__balance">
-          <span class="detail-head__balance-label">{{ balanceLabel }}</span>
+          <span class="sr-only">{{ balanceLabel }}</span>
           <span
             class="detail-head__balance-value"
             :class="{ 'is-negative': overdrawn, 'is-closed': isClosed }"
-          >{{ formatMoney(balance) }}</span>
+          >{{ formatMoney(balance) }}<span v-if="overdrawn" class="sr-only"> (überzogen)</span></span>
           <span v-if="trend" class="detail-head__trend" :class="{ 'is-up': trend.delta > 0, 'is-down': trend.delta < 0 }">
             <span aria-hidden="true">{{ trend.delta > 0 ? '▲' : trend.delta < 0 ? '▼' : '■' }}</span>
             <span class="sr-only">{{ trend.delta > 0 ? 'gestiegen um' : trend.delta < 0 ? 'gesunken um' : 'unverändert' }}</span>
@@ -659,17 +832,8 @@ function onDeleted(id: string) {
           <span v-else-if="historyLoading" class="skeleton skeleton--line" aria-hidden="true" />
         </div>
 
-        <p v-if="overdrawn" class="detail-head__overdrawn">
-          <i class="pi pi-exclamation-circle" aria-hidden="true" />
-          <!-- Betrag steht gross im Saldo — hier nur fuer Screenreader wiederholt -->
-          <span>Überzogen<span class="sr-only"> um {{ formatMoney(-balance) }}</span></span>
-          <span aria-hidden="true">·</span>
-          <button type="button" class="link-button" @click="openBalanceFix">
-            Ausgleichen
-          </button>
-        </p>
-
-        <div v-if="targetPercent !== null && !isClosed" class="period-strip">
+        <!-- Genau ein Streifen je Gruppe (#204) -->
+        <div v-if="headStrip === 'target' && targetPercent !== null" class="period-strip">
           <div class="period-strip__row">
             <span class="period-strip__label">Sparziel</span>
           </div>
@@ -680,12 +844,11 @@ function onDeleted(id: string) {
           />
         </div>
 
-        <div v-if="period" class="period-strip">
+        <div v-if="headStrip === 'period' && period" class="period-strip">
           <div class="period-strip__row">
             <span class="period-strip__label">{{ formatEnvelopePeriodLabel(envelope.frequency, period.start, period.end) }}</span>
           </div>
           <ListProgressBar
-            v-if="envelope.group === 'RUNNING'"
             :percent="period.percentUsed"
             :tone="envelope.severity"
             :label="`${compactMoney(period.spent)} von ${compactMoney(period.available)} verfügbar`"
@@ -693,9 +856,12 @@ function onDeleted(id: string) {
           <p class="period-strip__info">
             {{ compactMoney(period.allocation) }} zugeteilt<template v-if="envelope.reserved > 0"> · +{{ compactMoney(envelope.reserved) }} kommen bis Monatsende</template>
           </p>
-          <NuxtLink v-if="periodTransactionsLink()" :to="periodTransactionsLink()!" class="text-link">
-            Buchungen dieser Periode <i class="pi pi-arrow-right" aria-hidden="true" />
-          </NuxtLink>
+        </div>
+
+        <!-- Sichtbar nur die zwei haeufigen Aktionen, alles andere im ⋯-Menue -->
+        <div v-if="!isClosed" class="detail-head__buttons">
+          <Button label="Ausgabe erfassen" icon="pi pi-minus-circle" class="primary-action__button" @click="openExpense" />
+          <Button label="Umbuchen" icon="pi pi-arrow-right-arrow-left" severity="secondary" outlined class="primary-action__button" @click="openTransfer" />
         </div>
       </header>
 
@@ -708,66 +874,6 @@ function onDeleted(id: string) {
         </NuxtLink>
         <template v-else>„Zu verteilen“</template>
       </Message>
-
-      <!-- Saldo-Verlauf -->
-      <article class="panel" :aria-busy="historyLoading">
-        <div class="panel__head">
-          <h2>Saldo-Verlauf</h2>
-          <div class="ranges" role="group" aria-label="Zeitraum">
-            <button
-              v-for="range in RANGES"
-              :key="range.months"
-              type="button"
-              class="ranges__item"
-              :class="{ 'is-active': months === range.months }"
-              :aria-pressed="months === range.months"
-              @click="months = range.months"
-            >
-              {{ range.label }}
-            </button>
-          </div>
-        </div>
-        <div v-if="historyError" class="panel__error">
-          <span>{{ historyError }}</span>
-          <Button label="Erneut versuchen" icon="pi pi-refresh" size="small" text @click="loadHistory" />
-        </div>
-        <div v-else-if="!history" class="skeleton skeleton--chart" aria-hidden="true" />
-        <div v-else-if="historyEmpty" class="chart-empty">
-          <i class="pi pi-chart-line" aria-hidden="true" />
-          <p>Noch keine Bewegung im gewählten Zeitraum – der Saldo steht bei {{ formatMoney(0) }}.</p>
-          <button v-if="months !== 0" type="button" class="link-button" @click="months = 0">Ganzen Verlauf zeigen</button>
-        </div>
-        <template v-else>
-          <EnvelopeBalanceChart
-            :class="{ 'is-loading': historyLoading }"
-            :points="history.points"
-            :events="chartEvents"
-            :range="{ from: history.from, to: history.to }"
-            :frequency="envelope.frequency"
-            :format-money="formatMoney"
-            @select="onChartSelect"
-          />
-          <ul v-if="chartEvents.length > 0" class="legend" aria-hidden="true">
-            <li class="legend__item legend__item--transfer">Umbuchung</li>
-            <li class="legend__item legend__item--version">Neuer Betrag</li>
-            <li class="legend__item legend__item--carryover">Übertrag</li>
-          </ul>
-          <p v-if="predecessorNames.length > 0" class="panel__note">
-            Enthält den Verlauf von {{ predecessorNames.map((name) => `„${name}“`).join(', ') }} vor dem Übertrag.
-          </p>
-        </template>
-      </article>
-
-      <!-- Einzige Primaeraktion: Umbuchen (fuer alle Mitglieder). Mobil
-           unter dem Diagramm; ab 900 px steht sie stattdessen im Kopf. -->
-      <div v-if="!isClosed" class="primary-action primary-action--body">
-        <Button
-          label="Umbuchen"
-          icon="pi pi-arrow-right-arrow-left"
-          class="primary-action__button"
-          @click="openTransfer"
-        />
-      </div>
 
       <div class="detail-layout">
         <div class="detail-main">
@@ -814,6 +920,66 @@ function onDeleted(id: string) {
             </div>
           </article>
 
+          <!-- Saldo-Verlauf: mobil eingeklappt, damit Kopf und Plaene oben bleiben -->
+          <button
+            v-if="isMobile"
+            type="button"
+            class="chart-toggle"
+            :aria-expanded="chartOpen"
+            aria-controls="envelope-chart"
+            @click="chartOpen = !chartOpen"
+          >
+            <span>{{ chartOpen ? 'Verlauf ausblenden' : 'Verlauf anzeigen' }}</span>
+            <i class="pi pi-chevron-down chart-toggle__chevron" aria-hidden="true" />
+          </button>
+          <article v-if="showChart" id="envelope-chart" class="panel" :aria-busy="historyLoading">
+            <div class="panel__head">
+              <h2>Saldo-Verlauf</h2>
+              <div class="ranges" role="group" aria-label="Zeitraum">
+                <button
+                  v-for="range in RANGES"
+                  :key="range.months"
+                  type="button"
+                  class="ranges__item"
+                  :class="{ 'is-active': months === range.months }"
+                  :aria-pressed="months === range.months"
+                  @click="months = range.months"
+                >
+                  {{ range.label }}
+                </button>
+              </div>
+            </div>
+            <div v-if="historyError" class="panel__error">
+              <span>{{ historyError }}</span>
+              <Button label="Erneut versuchen" icon="pi pi-refresh" size="small" text @click="loadHistory" />
+            </div>
+            <div v-else-if="!history" class="skeleton skeleton--chart" aria-hidden="true" />
+            <div v-else-if="historyEmpty" class="chart-empty">
+              <i class="pi pi-chart-line" aria-hidden="true" />
+              <p>Noch keine Bewegung im gewählten Zeitraum – der Saldo steht bei {{ formatMoney(0) }}.</p>
+              <button v-if="months !== 0" type="button" class="link-button" @click="months = 0">Ganzen Verlauf zeigen</button>
+            </div>
+            <template v-else>
+              <EnvelopeBalanceChart
+                :class="{ 'is-loading': historyLoading }"
+                :points="history.points"
+                :events="chartEvents"
+                :range="{ from: history.from, to: history.to }"
+                :frequency="envelope.frequency"
+                :format-money="formatMoney"
+                @select="onChartSelect"
+              />
+              <ul v-if="chartEvents.length > 0" class="legend" aria-hidden="true">
+                <li class="legend__item legend__item--transfer">Umbuchung</li>
+                <li class="legend__item legend__item--version">Neuer Betrag</li>
+                <li class="legend__item legend__item--carryover">Übertrag</li>
+              </ul>
+              <p v-if="predecessorNames.length > 0" class="panel__note">
+                Enthält den Verlauf von {{ predecessorNames.map((name) => `„${name}“`).join(', ') }} vor dem Übertrag.
+              </p>
+            </template>
+          </article>
+
           <!-- Ereignisliste, nach Budgetperiode gruppiert -->
           <article class="panel" :aria-busy="historyLoading">
             <h2>Saldo-Ereignisse · {{ rangeHeading }}</h2>
@@ -857,87 +1023,51 @@ function onDeleted(id: string) {
                   </NuxtLink>
                 </div>
                 <div v-show="openGroups.has(group.start)" :id="`period-${group.start}-list`">
-                  <!-- Gebuchte Zuteilungen: einzeln aenderbar, 0 heisst ausgesetzt (ADR-0005). -->
-                  <p v-for="entry in group.allocationEntries" :key="entry.id ?? entry.date" class="period-group__allocation">
-                    {{ entry.amount === 0 ? '0 € zugeteilt' : `Zuteilung ${compactMoney(entry.amount)}` }}{{ chainSuffix(entry) }}
-                    <button
-                      v-if="canManageHousehold && entry.id"
-                      type="button"
-                      class="link-button"
-                      :aria-label="`Zuteilung vom ${shortDate(entry.date)} ändern`"
-                      @click="openAllocationEdit(entry)"
-                    >
-                      ändern
-                    </button>
-                  </p>
-                  <ul v-if="group.entries.length > 0" class="entries">
+                  <!-- #204: alle Ereignisse als gleich aufgebaute Zeilen, neueste zuerst -->
+                  <ul v-if="groupRows(group).length > 0" class="entries">
                     <li
-                      v-for="(entry, index) in group.entries"
+                      v-for="(entry, index) in groupRows(group)"
                       :key="`${entry.type}-${entry.id ?? entry.date}-${index}`"
-                      class="entry"
-                      :class="[`entry--${entry.type}`, { 'is-highlighted': highlightDate === entry.date }]"
-                      :data-entry-date="index === group.entries.findIndex((item) => item.date === entry.date) ? entry.date : undefined"
+                      :data-entry-date="index === groupRows(group).findIndex((item) => item.date === entry.date) ? entry.date : undefined"
                     >
-                      <i :class="ENTRY_ICONS[entry.type]" class="entry__icon" aria-hidden="true" />
-                      <span class="entry__text">
-                        <span class="entry__title">
-                          <span class="entry__date">{{ shortDate(entry.date) }}</span>
-                          <template v-if="entry.type === 'carryover' && entry.counterpartId">
-                            Übertrag aus
-                            <NuxtLink :to="`/budgeting/envelopes/${entry.counterpartId}`">{{ entry.counterpartName ?? 'Vorgänger' }}</NuxtLink>
-                          </template>
-                          <template v-else>{{ entryTitle(entry) }}</template>
-                        </span>
-                        <span v-if="entry.type === 'transfer' && entry.text" class="entry__note">{{ entry.text }}</span>
-                        <button
-                          v-if="entry.type === 'transfer' && entry.id"
-                          type="button"
-                          class="link-button entry__edit"
-                          :aria-label="`Umbuchung vom ${shortDate(entry.date)} ändern`"
-                          @click="openTransferEdit(entry)"
-                        >
-                          ändern
-                        </button>
-                        <span v-if="chainSuffix(entry)" class="entry__note">{{ chainSuffix(entry).trim() }}</span>
-                      </span>
-                      <span class="entry__amount" :class="{ 'is-negative': entry.amount < 0 }">
-                        {{ entry.amount > 0 ? '+' : '' }}{{ formatMoney(entry.amount) }}
-                      </span>
+                      <TransactionRowEditor
+                        v-if="editingEntryId !== null && editingEntryId === entry.id"
+                        :transaction="entryAsTransaction(entry)"
+                        :envelope-options="editorEnvelopeOptions"
+                        :accounts="accounts"
+                        :binding-of="bindingOf"
+                        :currency="currencyCode"
+                        :saving="inlineSaving"
+                        :error="inlineError"
+                        @save="(payload) => saveInlineEdit(entry, payload)"
+                        @cancel="editingEntryId = null"
+                      />
+                      <EnvelopeEventRow
+                        v-else
+                        :entry="entry"
+                        :title="rowTitle(entry)"
+                        :detail="rowDetail(entry)"
+                        :amount-text="rowAmount(entry)"
+                        :can-edit="canEditEntry(entry)"
+                        :can-remove="canRemoveEntry(entry)"
+                        :remove-label="removeLabel(entry)"
+                        :highlighted="highlightDate === entry.date"
+                        @edit="editEntry"
+                        @remove="removeEntry"
+                        @menu="openRowMenu"
+                      />
                     </li>
                   </ul>
-                  <p v-else class="period-group__empty">Keine Ausgaben oder Umbuchungen.</p>
+                  <p v-else class="period-group__empty">Keine Bewegungen.</p>
                 </div>
               </section>
             </div>
           </article>
-        </div>
 
-        <!-- Betraege + verknuepfte Umschläge: Desktop rechts, mobil unten und eingeklappt -->
-        <aside class="detail-aside">
-          <button
-            type="button"
-            class="aside-toggle"
-            :aria-expanded="asideOpen"
-            aria-controls="envelope-aside-body"
-            @click="asideOpen = !asideOpen"
-          >
-            <span>Zuteilung{{ successor || predecessors.length > 0 ? ' & verknüpfte Umschläge' : '' }}</span>
-            <i class="pi pi-chevron-down aside-toggle__chevron" aria-hidden="true" />
-          </button>
-          <article id="envelope-aside-body" class="panel aside-body" :class="{ 'is-open': asideOpen }">
-            <h2>Zuteilung</h2>
-            <p class="aside-allocation">
-              <template v-if="envelope.allocationSource === 'FIXED'">{{ formatMoney(envelope.allocationAmount ?? 0) }} / {{ frequencyLabel(envelope.frequency) }}</template>
-              <template v-else-if="envelope.allocationSource === 'PLANS'">Aus den Plänen dieses Umschlags, {{ frequencyLabel(envelope.frequency) }}</template>
-              <template v-else>Keine regelmäßige Zuteilung</template>
-            </p>
-            <h3 v-if="successor || predecessors.length > 0">Verknüpfte Umschläge</h3>
-            <ul v-if="successor || predecessors.length > 0" class="links">
-              <li v-if="successor">
-                <i class="pi pi-arrow-right" aria-hidden="true" />
-                Saldo fließt ab {{ formatPlanningDate(envelope.closedAt) }} in
-                <NuxtLink :to="`/budgeting/envelopes/${successor.id}`">{{ successor.name }}</NuxtLink>
-              </li>
+          <!-- Vorgaenger (ADR-0004); der Nachfolger steht schon im Banner oben -->
+          <article v-if="predecessors.length > 0" class="panel">
+            <h2>Verknüpfte Umschläge</h2>
+            <ul class="links">
               <li v-for="predecessor in predecessors" :key="predecessor.id">
                 <i class="pi pi-arrow-left" aria-hidden="true" />
                 Übertrag aus
@@ -946,7 +1076,7 @@ function onDeleted(id: string) {
               </li>
             </ul>
           </article>
-        </aside>
+        </div>
       </div>
 
       <FormDialog
@@ -987,6 +1117,19 @@ function onDeleted(id: string) {
         </template>
         <Message v-if="transferEditError" severity="error" variant="simple">{{ transferEditError }}</Message>
       </FormDialog>
+
+      <!-- Mobil: Tippen auf eine Zeile oeffnet dieses geteilte Menue (wie expenses.vue) -->
+      <Menu ref="rowMenu" :model="rowMenuItems" popup />
+
+      <UndoSnackbar
+        v-if="undoLatest"
+        :item-id="undoLatest.item.id"
+        :kind-label="undoKind === 'income' ? 'Einnahme' : 'Ausgabe'"
+        :item-description="undoLatest.item.description"
+        :remaining-seconds="undoRemaining"
+        @undo="undoApi.undo"
+        @dismiss="undoApi.dismiss"
+      />
 
       <PlanDialogs ref="planDialogs" :has-accounts="planData?.hasAccounts ?? false" @changed="onPlansChanged" />
 
@@ -1046,7 +1189,7 @@ function onDeleted(id: string) {
 .detail-head__title {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.15rem;
   min-width: 0;
 }
 
@@ -1064,60 +1207,44 @@ function onDeleted(id: string) {
   flex-shrink: 0;
 }
 
-/* Umbuchen gibt es zweimal im DOM: im Kopf (Desktop) und unter dem
-   Diagramm (mobil). display:none nimmt die jeweils andere Instanz auch
-   aus dem Accessibility-Tree. */
-@media (max-width: 899px) {
-  .primary-action--head {
-    display: none !important;
-  }
-}
-
-@media (min-width: 900px) {
-  .primary-action--body {
-    display: none !important;
-  }
-}
-
 .detail-head__more {
   flex-shrink: 0;
   min-width: var(--touch-target-min);
   min-height: var(--touch-target-min);
 }
 
-.detail-head__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.detail-head__subline {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
 }
 
-.tag {
-  padding: 1px 7px;
-  background: var(--color-accent-primary-soft);
-  color: var(--color-accent-primary-text);
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-radius: 4px;
-}
-
-.tag--closed {
-  background: var(--color-overlay-hover);
-  color: var(--color-text-secondary);
-  text-transform: none;
-  letter-spacing: 0;
-}
-
+/* Saldo und Trend auf einer Zeile (#204) */
 .detail-head__balance {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
 }
 
-.detail-head__balance-label {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
+.detail-head__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.detail-head__buttons > * {
+  white-space: nowrap;
+}
+
+/* Mobil nebeneinander: etwas kompakter, damit beide in eine Zeile passen. */
+@media (max-width: 639px) {
+  .detail-head__buttons > * {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0.5rem;
+    font-size: 0.9rem;
+  }
 }
 
 .detail-head__balance-value {
@@ -1148,17 +1275,6 @@ function onDeleted(id: string) {
 }
 
 .detail-head__trend.is-down {
-  color: var(--color-accent-danger-text);
-}
-
-.detail-head__overdrawn {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.6rem;
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 600;
   color: var(--color-accent-danger-text);
 }
 
@@ -1265,12 +1381,6 @@ function onDeleted(id: string) {
   min-width: 0;
 }
 
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
 
 .panel {
   display: flex;
@@ -1495,8 +1605,7 @@ function onDeleted(id: string) {
 }
 
 .primary-action__hint a,
-.links a,
-.entry__text a {
+.links a {
   color: var(--color-accent-primary-text);
   font-weight: 600;
 }
@@ -1635,7 +1744,6 @@ function onDeleted(id: string) {
   color: var(--color-accent-danger-text);
 }
 
-.period-group__allocation,
 .period-group__empty {
   margin: 0 0 0.4rem 1.4rem;
   font-size: 0.78rem;
@@ -1650,80 +1758,16 @@ function onDeleted(id: string) {
   flex-direction: column;
 }
 
-.entry {
-  display: grid;
-  grid-template-columns: 1rem minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0.45rem 0.25rem;
+.entries > li + li {
   border-top: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
-  font-size: 0.84rem;
-  transition: background-color 0.3s ease;
 }
 
-.entry:first-child {
-  border-top: 0;
-}
-
-.entry.is-highlighted,
 .period-group.is-highlighted {
   background: var(--color-accent-primary-soft);
 }
 
-.entry__date {
-  margin-right: 0.35rem;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.78rem;
-}
-
-.entry__icon {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-}
-
-.entry--transfer .entry__icon {
-  color: var(--color-accent-warning-text);
-}
-
-.entry--carryover .entry__icon {
-  color: var(--color-accent-success-text);
-}
-
-.entry__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  color: var(--color-text-primary);
-  overflow-wrap: anywhere;
-}
-
-.entry__note {
-  font-size: 0.74rem;
-  color: var(--color-text-muted);
-}
-
-.entry__amount {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-accent-success-text);
-  white-space: nowrap;
-}
-
-.entry__amount.is-negative {
-  color: var(--color-text-primary);
-}
-
-/* === Seitenspalte ===================================================== */
-.detail-aside {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.aside-toggle {
+/* === Diagramm mobil ein-/ausklappen ===================================== */
+.chart-toggle {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1739,44 +1783,25 @@ function onDeleted(id: string) {
   cursor: pointer;
 }
 
-.aside-toggle:focus-visible {
+.chart-toggle:focus-visible {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 2px;
 }
 
-.aside-toggle__chevron {
+.chart-toggle__chevron {
   font-size: 0.75rem;
   color: var(--color-text-muted);
   transition: transform 0.15s ease;
 }
 
-.aside-toggle[aria-expanded='true'] .aside-toggle__chevron {
+.chart-toggle[aria-expanded='true'] .chart-toggle__chevron {
   transform: rotate(180deg);
-}
-
-.aside-body:not(.is-open) {
-  display: none;
-}
-
-@media (min-width: 900px) {
-  .aside-toggle {
-    display: none;
-  }
-
-  .aside-body:not(.is-open) {
-    display: flex;
-  }
 }
 
 .links,
 .allocation-hint {
   margin: 0 0 12px;
   color: var(--color-text-muted);
-  font-size: 0.85rem;
-}
-
-.aside-allocation {
-  margin: 0;
   font-size: 0.85rem;
 }
 

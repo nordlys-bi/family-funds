@@ -70,6 +70,8 @@ export type EnvelopeHistoryEntry = {
   /** Gegenseite einer Umbuchung oder Herkunft eines Uebertrags; null = "Zu verteilen". */
   counterpartId: string | null
   counterpartName: string | null
+  /** Konto einer Ausgabe/Einnahme (ADR-0006); fuer das Inline-Bearbeiten (#204). */
+  accountId?: string | null
 }
 
 export type EnvelopeHistoryResponse = {

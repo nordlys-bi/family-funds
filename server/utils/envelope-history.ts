@@ -52,13 +52,15 @@ export type HistoryEntry = {
   text: string | null
   /** Gegenseite einer Umbuchung oder Herkunft eines Uebertrags; null = "Zu verteilen". */
   counterpartId: string | null
+  /** Konto einer Ausgabe/Einnahme (ADR-0006), damit die Detailseite sie inline bearbeiten kann (#204). */
+  accountId?: string | null
 }
 
 export type HistoryPoint = { date: Date; balance: number }
 
 export type DetailedInputs = {
-  expenses: Array<EnvelopeBalanceInputs['expenses'][number] & { id: string; description: string | null }>
-  incomes: Array<EnvelopeBalanceInputs['incomes'][number] & { id: string; description: string | null }>
+  expenses: Array<EnvelopeBalanceInputs['expenses'][number] & { id: string; description: string | null; accountId?: string | null }>
+  incomes: Array<EnvelopeBalanceInputs['incomes'][number] & { id: string; description: string | null; accountId?: string | null }>
   transfers: Array<EnvelopeBalanceInputs['transfers'][number] & { id: string; note: string | null }>
 }
 
@@ -154,12 +156,12 @@ export function listEnvelopeHistoryEntries(
   const entries: HistoryEntry[] = []
   for (const expense of inputs.expenses) {
     if (inRange(expense.envelopeId, expense.date)) {
-      entries.push({ type: 'expense', id: expense.id, date: expense.date, periodStart: null, amount: -expense.amount, envelopeId: expense.envelopeId, text: expense.description, counterpartId: null })
+      entries.push({ type: 'expense', id: expense.id, date: expense.date, periodStart: null, amount: -expense.amount, envelopeId: expense.envelopeId, text: expense.description, counterpartId: null, accountId: expense.accountId ?? null })
     }
   }
   for (const income of inputs.incomes) {
     if (inRange(income.envelopeId, income.date)) {
-      entries.push({ type: 'income', id: income.id, date: income.date, periodStart: null, amount: income.amount, envelopeId: income.envelopeId, text: income.description, counterpartId: null })
+      entries.push({ type: 'income', id: income.id, date: income.date, periodStart: null, amount: income.amount, envelopeId: income.envelopeId, text: income.description, counterpartId: null, accountId: income.accountId ?? null })
     }
   }
   for (const transfer of inputs.transfers) {
